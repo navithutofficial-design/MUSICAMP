@@ -2,202 +2,258 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Musicamp - a music robot that feels with you</title>
-<meta name="description" content="Musicamp is a music robot: tell it how you feel and it plays a song for your mood, while the screen changes with the music. A school project by NAVIT.">
+<title>Musicamp</title>
+<meta name="description" content="Musicamp is a talking music robot. Tell it how you feel and it plays a song for your mood, while the screen turns into a matching landscape.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
 <style>
-  :root { --cyan: #3FD7F2; --pink: #FF6FB5; --violet: #7B5CFF; --ink: #EEF2FB; --soft: #B9C3E6; --dim: #8F9AC6;
-          --card: rgba(12, 17, 44, 0.72); --line: rgba(185, 195, 230, 0.16); }
+  :root { --ink: #F2F3F5; --muted: rgba(242, 243, 245, 0.64); --faint: rgba(242, 243, 245, 0.42);
+          --line: rgba(242, 243, 245, 0.14); --bg: #07090D; }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; color: var(--ink); font-family: 'Inter', 'Segoe UI', 'Khmer OS Battambang', Arial, sans-serif; line-height: 1.6;
-         background: radial-gradient(ellipse at 50% -10%, #142257 0%, #070B26 45%, #03040F 100%) fixed; }
-  a { color: var(--cyan); }
-  h1, h2, h3, .brand, .btn { font-family: 'Space Grotesk', 'Segoe UI', sans-serif; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
-  section { padding: 72px 0; border-top: 1px solid var(--line); }
-  h2 { font-size: 34px; margin: 0 0 10px; letter-spacing: 1px; }
-  .lead { color: var(--soft); font-size: 18px; max-width: 720px; margin: 0 0 34px; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased;
+         font: 16px/1.6 'Inter', 'Segoe UI', 'Khmer OS Battambang', system-ui, sans-serif;
+         display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); height: 100dvh; overflow: hidden; }
+  a { color: inherit; text-decoration: none; }
 
-  nav { position: sticky; top: 0; z-index: 5; backdrop-filter: blur(12px); background: rgba(5, 8, 26, 0.7); border-bottom: 1px solid var(--line); }
-  nav .wrap { display: flex; align-items: center; gap: 26px; height: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 4px; color: #fff; text-decoration: none; }
-  .brand img { width: 26px; height: 26px; filter: drop-shadow(0 0 6px rgba(63, 215, 242, .7)); }
-  nav .links { display: flex; gap: 22px; margin-left: auto; }
-  nav .links a { color: var(--soft); text-decoration: none; font-size: 15px; }
-  nav .links a:hover { color: #fff; }
-  .btn { display: inline-flex; align-items: center; gap: 10px; padding: 13px 26px; border-radius: 999px; font-weight: 700;
-         text-decoration: none; letter-spacing: 1.5px; font-size: 16px; }
-  .btn.primary { color: #fff; background: linear-gradient(135deg, var(--cyan), #6C5CFF); box-shadow: 0 0 26px rgba(63, 215, 242, .55); }
-  .btn.primary:hover { box-shadow: 0 0 40px rgba(63, 215, 242, .9); }
-  .btn.ghost { color: var(--ink); border: 1.5px solid rgba(238, 242, 251, .5); }
-  .btn.small { padding: 8px 18px; font-size: 14px; }
-  .tri { width: 0; height: 0; border-left: 12px solid #fff; border-top: 8px solid transparent; border-bottom: 8px solid transparent; }
+  /* background photo: bright on the welcome screen, dark behind every other page */
+  #bg { position: fixed; inset: 0; z-index: -2; background: #0B1220 url(https://i.ytimg.com/vi/sBX1BK2hxWQ/maxres2.jpg) center / cover; }
+  #shade { position: fixed; inset: 0; z-index: -1; background: rgba(7, 9, 13, 0.9); transition: background 600ms ease; }
+  body.home #shade { background: linear-gradient(90deg, rgba(7, 9, 13, 0.86) 0%, rgba(7, 9, 13, 0.55) 48%, rgba(7, 9, 13, 0.12) 100%); }
 
-  .hero { padding: 90px 0 80px; text-align: center; border-top: 0; position: relative; overflow: hidden; }
-  .hero .face { width: 150px; height: 150px; filter: drop-shadow(0 0 26px rgba(63, 215, 242, .6)); animation: bob 3.2s ease-in-out infinite; }
-  @keyframes bob { 50% { transform: translateY(-8px); } }
-  .hero h1 { font-size: clamp(46px, 9vw, 88px); letter-spacing: .18em; margin: 18px 0 4px; line-height: 1; text-shadow: 0 0 30px rgba(63, 215, 242, .45); }
-  .hero .line { width: 110px; height: 3px; margin: 18px auto 22px; border-radius: 2px; background: linear-gradient(90deg, var(--cyan), var(--pink)); }
-  .hero p { font-size: 21px; color: var(--soft); max-width: 640px; margin: 0 auto 34px; }
-  .hero .ctas { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
-  .hero .note { margin-top: 18px; font-size: 14px; color: var(--dim); }
-  .aurora { position: absolute; width: 700px; height: 340px; border-radius: 50%; filter: blur(90px); opacity: .18; z-index: -1; }
+  /* top bar */
+  header { display: flex; align-items: center; gap: 40px; padding: 0 48px; height: 76px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: 0.02em; }
+  .logo img { width: 24px; height: 24px; }
+  nav { display: flex; gap: 30px; margin-left: auto; }
+  nav a { font-size: 15px; color: var(--muted); padding: 6px 0; white-space: nowrap; border-bottom: 1px solid transparent; transition: color 150ms; }
+  nav a:hover { color: var(--ink); }
+  nav a.on { color: var(--ink); border-bottom-color: var(--ink); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 22px;
+         border-radius: 8px; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background 150ms, border-color 150ms; }
+  .btn.solid { background: var(--ink); color: #0A0B0F; }
+  .btn.solid:hover { background: #FFFFFF; }
+  .btn.line { border: 1px solid rgba(242, 243, 245, 0.4); }
+  .btn.line:hover { border-color: var(--ink); background: rgba(242, 243, 245, 0.06); }
+  header .btn { height: 38px; padding: 0 18px; font-size: 14px; }
 
-  .video { aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden; border: 1.5px solid rgba(63, 215, 242, .5);
-           box-shadow: 0 0 40px rgba(63, 215, 242, .2); background: var(--card); display: flex; align-items: center; justify-content: center; }
-  .video iframe { width: 100%; height: 100%; border: 0; }
-  .video .soon { text-align: center; color: var(--soft); }
-  .video .soon b { display: block; font-family: 'Space Grotesk', sans-serif; font-size: 24px; color: #fff; margin-bottom: 6px; }
+  /* pages: only one is shown at a time */
+  main { position: relative; overflow-y: auto; }
+  .view { display: none; min-height: 100%; padding: 32px 48px 40px; max-width: 1240px; margin: 0 auto; }
+  .view.on { display: flex; flex-direction: column; justify-content: center; animation: in 450ms ease both; }
+  @keyframes in { from { opacity: 0; } to { opacity: 1; } }
+  .kicker { font-size: 13px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin: 0 0 14px; }
+  h1, h2 { font-weight: 600; letter-spacing: -0.025em; margin: 0; }
+  h2 { font-size: 40px; line-height: 1.15; }
+  .intro { color: var(--muted); font-size: 18px; max-width: 620px; margin: 14px 0 44px; }
 
-  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; position: relative; }
-  .step { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 22px; position: relative; }
-  .step:not(:last-child)::after { content: "→"; position: absolute; right: -16px; top: 34px; color: var(--cyan); font-size: 22px; }
-  .step .ic { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
-              background: rgba(63, 215, 242, .12); color: var(--cyan); font-family: 'Space Grotesk', sans-serif; font-weight: 700; margin-bottom: 12px; }
-  .step h3 { margin: 0 0 6px; font-size: 20px; }
-  .step p { margin: 0; color: var(--soft); font-size: 15px; }
-  .step small { display: block; margin-top: 10px; color: var(--dim); font-size: 13px; }
+  /* welcome */
+  #home { justify-content: flex-end; padding-bottom: 9vh; margin: 0; max-width: none; }
+  #home h1 { font-size: clamp(44px, 6.4vw, 84px); line-height: 1.04; max-width: 940px; }
+  #home p { color: rgba(242, 243, 245, 0.78); font-size: 19px; max-width: 520px; margin: 22px 0 34px; }
+  #home .ctas { display: flex; gap: 12px; flex-wrap: wrap; }
+  #home .small { margin-top: 22px; font-size: 14px; color: var(--faint); }
 
+  /* demo */
+  .video { width: 100%; max-width: min(920px, calc((100dvh - 430px) * 16 / 9)); aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; border: 1px solid var(--line);
+           background: #0E1118 url(https://i.ytimg.com/vi/A1Uq1cK8AP8/maxres2.jpg) center / cover; position: relative; }
+  .video iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .video .soon { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                 gap: 16px; background: rgba(7, 9, 13, 0.72); text-align: center; color: var(--muted); }
+  .video .soon b { color: var(--ink); font-size: 20px; font-weight: 600; }
+
+  /* how it works */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px; }
+  .steps div { border-top: 1px solid var(--line); padding-top: 22px; }
+  .steps .n { font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .steps h3 { font-size: 20px; font-weight: 600; margin: 10px 0 8px; }
+  .steps p { margin: 0; color: var(--muted); font-size: 15px; }
+  .steps small { display: block; margin-top: 16px; font-size: 13px; color: var(--faint); }
+
+  /* moods */
   .moods { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
-  .mood { border-radius: 16px; padding: 16px; background: var(--card); border: 1.5px solid color-mix(in srgb, var(--c) 60%, transparent);
-          box-shadow: 0 0 18px color-mix(in srgb, var(--c) 18%, transparent); }
-  .mood b { display: block; font-family: 'Space Grotesk', sans-serif; text-transform: uppercase; letter-spacing: 2px; color: var(--c); }
-  .mood span { color: var(--soft); font-size: 14px; }
+  .mood { position: relative; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: #111 center / cover; }
+  .mood::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(5, 6, 9, 0.85)); }
+  .mood span { position: absolute; left: 14px; right: 14px; bottom: 11px; z-index: 1; line-height: 1.35; }
+  .mood b { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+  .mood b::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .mood i { font-style: normal; font-size: 13px; color: var(--muted); }
 
-  table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 16px; overflow: hidden; }
-  th, td { text-align: left; padding: 14px 18px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-family: 'Space Grotesk', sans-serif; color: #fff; background: rgba(63, 215, 242, .08); }
-  td:first-child { color: var(--soft); width: 22%; }
-  tr:last-child td { border-bottom: 0; }
+  /* story */
+  .story { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(4, auto); grid-auto-flow: column;
+           align-content: start; gap: 0 64px; counter-reset: s; }
+  .story div { display: grid; grid-template-columns: 34px 1fr; padding: 16px 0; border-top: 1px solid var(--line); }
+  .story div::before { counter-increment: s; content: counter(s, decimal-leading-zero); font-size: 13px; color: var(--faint); padding-top: 3px; }
+  .story h3 { grid-column: 2; font-size: 17px; font-weight: 600; margin: 0; }
+  .story p { grid-column: 2; margin: 4px 0 0; color: var(--muted); font-size: 15px; }
+  .story .off h3 { color: var(--faint); }
+  .story .off h3::after { content: "Switched off"; margin-left: 10px; font-size: 12px; font-weight: 500; color: var(--faint);
+                          border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; vertical-align: 2px; }
 
-  .timeline { position: relative; margin-left: 10px; border-left: 2px solid rgba(63, 215, 242, .35); }
-  .tl { position: relative; padding: 0 0 26px 28px; }
-  .tl::before { content: ""; position: absolute; left: -8px; top: 6px; width: 14px; height: 14px; border-radius: 50%;
-                background: var(--c, var(--cyan)); box-shadow: 0 0 12px var(--c, var(--cyan)); }
-  .tl h3 { margin: 0; font-size: 19px; }
-  .tl p { margin: 4px 0 0; color: var(--soft); max-width: 760px; }
-  .tl.off h3 { color: var(--dim); text-decoration: line-through; }
+  /* about */
+  .about { display: grid; grid-template-columns: 1.4fr 1fr; gap: 64px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 12px 16px 12px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; font-size: 13px; color: var(--faint); letter-spacing: 0.06em; text-transform: uppercase; border-top: 0; }
+  td:first-child { color: var(--faint); width: 22%; }
+  .about h3 { font-size: 13px; font-weight: 600; color: var(--faint); letter-spacing: 0.06em; text-transform: uppercase; margin: 0 0 12px; }
+  .about ul { list-style: none; padding: 0; margin: 0 0 34px; color: var(--muted); font-size: 15px; }
+  .about li { padding: 7px 0; border-top: 1px solid var(--line); }
+  .about .who { font-size: 15px; color: var(--muted); }
+  .about .who b { display: block; color: var(--ink); font-size: 17px; font-weight: 600; }
+  .about .who + .who { margin-top: 18px; }
 
-  .tools { display: flex; flex-wrap: wrap; gap: 10px; }
-  .tools span { padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-size: 15px; }
+  footer { display: flex; justify-content: space-between; gap: 20px; padding: 18px 48px; font-size: 13px; color: var(--faint); }
 
-  footer { border-top: 1px solid var(--line); padding: 34px 0 50px; text-align: center; color: var(--dim); font-size: 14px; }
-  footer .row { display: flex; gap: 22px; justify-content: center; align-items: center; flex-wrap: wrap; }
-  footer .tag { font-size: 11px; letter-spacing: 2.5px; text-transform: uppercase; }
-  footer b { color: #fff; font-family: 'Space Grotesk', sans-serif; font-size: 16px; }
-  footer .sep { width: 1px; height: 24px; background: var(--line); }
-  .navit { display: inline-flex; align-items: center; gap: 9px; }
-  .navit svg { width: 26px; height: 26px; }
-
-  @media (max-width: 820px) {
-    .flow { grid-template-columns: 1fr 1fr; } .step::after { display: none; }
-    .moods { grid-template-columns: repeat(2, 1fr); } nav .links { display: none; }
+  @media (max-width: 960px) {
+    body { height: auto; min-height: 100dvh; overflow: auto; }
+    header { flex-wrap: wrap; height: auto; padding: 16px 22px 0; gap: 14px; }
+    nav { order: 3; width: 100%; margin: 0; gap: 18px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+    nav a { font-size: 14px; }
+    header .btn { margin-left: auto; }
+    .view { padding: 28px 22px 36px; }
+    #home { min-height: calc(100dvh - 150px); }
+    h2 { font-size: 32px; }
+    #home h1 { font-size: 40px; }
+    .steps, .story, .about { grid-template-columns: 1fr; gap: 0; }
+    .story { grid-template-rows: none; grid-auto-flow: row; }
+    .video { max-width: 100%; }
+    .steps { gap: 28px; }
+    .about { gap: 36px; }
+    .moods { grid-template-columns: repeat(2, 1fr); }
+    footer { flex-direction: column; padding: 18px 22px; gap: 4px; }
   }
 </style>
 </head>
-<body>
-<nav><div class="wrap">
-  <a class="brand" href="#"><img src="favicon.svg" alt="">MUSICAMP</a>
-  <div class="links"><a href="#demo">Demo</a><a href="#how">How it works</a><a href="#moods">Moods</a><a href="#story">The story</a></div>
-  <a class="btn primary small" href="try/"><span class="tri"></span>Try it</a>
-</div></nav>
+<body class="home">
+<div id="bg"></div><div id="shade"></div>
 
-<header class="hero"><div class="wrap">
-  <div class="aurora" style="left:-200px;top:-120px;background:#3FD7F2"></div>
-  <div class="aurora" style="right:-240px;bottom:-160px;background:#C13CFF"></div>
-  <img class="face" src="favicon.svg" alt="The Musicamp robot">
-  <h1>MUSICAMP</h1>
-  <div class="line"></div>
-  <p>A music robot that feels with you. Tell it how you feel, and it plays a song for your mood, while the whole screen changes with the music.</p>
-  <div class="ctas">
-    <a class="btn primary" href="try/"><span class="tri"></span>TRY MUSICAMP</a>
-    <a class="btn ghost" href="#demo">Watch the demo</a>
-  </div>
-  <div class="note">Try it in Chrome or Edge on a computer, with a microphone. English or Khmer.</div>
-</div></header>
+<header>
+  <a class="logo" href="#"><img src="favicon.svg" alt="">Musicamp</a>
+  <nav>
+    <a href="#demo">Demo</a>
+    <a href="#how">How it works</a>
+    <a href="#moods">Moods</a>
+    <a href="#story">Story</a>
+    <a href="#about">About</a>
+  </nav>
+  <a class="btn solid" href="try/">Try Musicamp</a>
+</header>
 
-<section id="demo"><div class="wrap">
-  <h2>The full show</h2>
-  <p class="lead">The real Musicamp runs live in TouchDesigner, with a microphone and a camera. Here it is in action.</p>
-  <!-- DEMO VIDEO: upload your demo to YouTube, then put its id (the part after watch?v=) between the quotes below -->
-  <div class="video" id="demovideo" data-youtube-id="">
-    <div class="soon"><b>Demo video coming soon</b>Meanwhile, try the web version above.</div>
-  </div>
-</div></section>
+<main>
+  <!-- WELCOME (the only thing people see first) -->
+  <section class="view on" id="home">
+    <h1>Tell it how you feel.<br>It plays the right song.</h1>
+    <p>Musicamp is a talking music robot. It listens to your mood, picks a song for it, and turns the screen into a landscape that matches.</p>
+    <div class="ctas">
+      <a class="btn solid" href="try/">Try Musicamp</a>
+      <a class="btn line" href="#demo">Watch the demo</a>
+    </div>
+    <div class="small">Works in Chrome and Edge on a computer &middot; English and Khmer</div>
+  </section>
 
-<section id="how"><div class="wrap">
-  <h2>How it works</h2>
-  <p class="lead">Four parts work together, like a chain: you talk, and a few seconds later the song plays and the world around you changes.</p>
-  <div class="flow">
-    <div class="step"><div class="ic">1</div><h3>Ears</h3><p>The microphone hears you. Speech recognition turns your voice into words, in English or Khmer.</p><small>Python + Google speech-to-text</small></div>
-    <div class="step"><div class="ic">2</div><h3>Brain</h3><p>Finds the mood in your words ("I feel tired" → tired) or the song you asked for. A feeling in Khmer gets a Khmer song.</p><small>Python (musicamp.py)</small></div>
-    <div class="step"><div class="ic">3</div><h3>Music</h3><p>Plays the song from YouTube, reads its lyrics to find the song's real mood, and plays a related song when it ends.</p><small>yt-dlp, YouTube, lrclib.net lyrics</small></div>
-    <div class="step"><div class="ic">4</div><h3>Show</h3><p>A calm landscape for the mood, you cut out of the camera by AI with a glowing outline, and a robot that talks.</p><small>TouchDesigner + MediaPipe AI</small></div>
-  </div>
-</div></section>
+  <!-- DEMO -->
+  <section class="view" id="demo">
+    <p class="kicker">Demo</p>
+    <h2>The full show</h2>
+    <p class="intro">The full version runs live in TouchDesigner, with a microphone and a camera.</p>
+    <!-- DEMO VIDEO: put the YouTube id (the part after watch?v=) between the quotes of data-youtube-id -->
+    <div class="video" id="demovideo" data-youtube-id="">
+      <div class="soon"><b>Demo video coming soon</b><a class="btn line" href="try/">Try it yourself</a></div>
+    </div>
+  </section>
 
-<section id="moods"><div class="wrap">
-  <h2>10 moods, 10 worlds</h2>
-  <p class="lead">Every mood has its own colour, its own robot face and its own calm night landscape - no people, just nature.</p>
-  <div class="moods">
-    <div class="mood" style="--c:#3FD7F2"><b>Calm</b><span>Mountain lake at night</span></div>
-    <div class="mood" style="--c:#FFD84D"><b>Happy</b><span>Northern lights</span></div>
-    <div class="mood" style="--c:#FF5FB0"><b>Excited</b><span>Moving aurora</span></div>
-    <div class="mood" style="--c:#5B8CFF"><b>Sad</b><span>Rainy forest at night</span></div>
-    <div class="mood" style="--c:#8E83FF"><b>Lonely</b><span>Snowy forest at night</span></div>
-    <div class="mood" style="--c:#FF86B9"><b>Romantic</b><span>Ocean sunset</span></div>
-    <div class="mood" style="--c:#FF5A5A"><b>Angry</b><span>Lightning over the sea</span></div>
-    <div class="mood" style="--c:#A78BFA"><b>Stressed</b><span>Misty forest river</span></div>
-    <div class="mood" style="--c:#9AA3D9"><b>Tired</b><span>Moon over the clouds</span></div>
-    <div class="mood" style="--c:#66FF9E"><b>Bored</b><span>The Milky Way</span></div>
-  </div>
-</div></section>
+  <!-- HOW IT WORKS -->
+  <section class="view" id="how">
+    <p class="kicker">How it works</p>
+    <h2>From a feeling to a song</h2>
+    <p class="intro">Four parts work one after another. You talk, and a few seconds later the music starts and the scene changes.</p>
+    <div class="steps">
+      <div><span class="n">01</span><h3>Listen</h3><p>The microphone hears you, and speech recognition turns your voice into words, in English or Khmer.</p><small>Python &middot; Google speech-to-text</small></div>
+      <div><span class="n">02</span><h3>Understand</h3><p>It looks for a feeling in what you said, like &ldquo;I&rsquo;m tired&rdquo;, or for a song you asked for by name.</p><small>Mood words in English and Khmer</small></div>
+      <div><span class="n">03</span><h3>Play</h3><p>It plays a song that fits from YouTube. When the song ends, it chooses a related one.</p><small>YouTube &middot; yt-dlp &middot; lyrics from lrclib.net</small></div>
+      <div><span class="n">04</span><h3>Show</h3><p>The screen becomes a landscape for your mood, the robot reacts, and the camera puts you inside the scene.</p><small>TouchDesigner &middot; MediaPipe</small></div>
+    </div>
+  </section>
 
-<section id="versions"><div class="wrap">
-  <h2>Two versions</h2>
-  <p class="lead">The full project needs a computer with TouchDesigner. The web version brings the same idea to any browser.</p>
-  <table>
-    <tr><th></th><th>Full show (TouchDesigner)</th><th>Musicamp Web (this site)</th></tr>
-    <tr><td>Talk to it</td><td>Microphone, always listening, "Hey robot"</td><td>Microphone in Chrome / Edge, or type</td></tr>
-    <tr><td>Songs</td><td>Any song on YouTube, plus related songs</td><td>A checked list: 80 English songs (8 per mood) and 27 Khmer songs</td></tr>
-    <tr><td>Song mood</td><td>Read from the lyrics, tags or the beat</td><td>From the song list</td></tr>
-    <tr><td>Visuals</td><td>TouchDesigner effects that move with the music</td><td>The same landscapes, robot and camera cut-out</td></tr>
-    <tr><td>Camera</td><td>AI cut-out in Python</td><td>AI cut-out in your browser - the picture never leaves your computer</td></tr>
-  </table>
-</div></section>
+  <!-- MOODS -->
+  <section class="view" id="moods">
+    <p class="kicker">Moods</p>
+    <h2>Ten moods, ten places</h2>
+    <p class="intro">Each mood has its own colour, its own robot face, and its own night landscape.</p>
+    <div class="moods">
+      <div class="mood" style="--c:#3FD7F2;background-image:url(https://i.ytimg.com/vi/sBX1BK2hxWQ/maxres2.jpg)"><span><b>Calm</b><i>Lake under the moon</i></span></div>
+      <div class="mood" style="--c:#FFD84D;background-image:url(https://i.ytimg.com/vi/EWQf2nAeQbA/maxres2.jpg)"><span><b>Happy</b><i>Northern lights</i></span></div>
+      <div class="mood" style="--c:#FF5FB0;background-image:url(https://i.ytimg.com/vi/A7I_9OX0xto/maxres2.jpg)"><span><b>Excited</b><i>Moving aurora</i></span></div>
+      <div class="mood" style="--c:#5B8CFF;background-image:url(https://i.ytimg.com/vi/dR_3g5WCdHs/maxresdefault.jpg)"><span><b>Sad</b><i>Rain at night</i></span></div>
+      <div class="mood" style="--c:#8E83FF;background-image:url(https://i.ytimg.com/vi/RAgkouqem_I/maxres3.jpg)"><span><b>Lonely</b><i>Snowy forest</i></span></div>
+      <div class="mood" style="--c:#FF86B9;background-image:url(https://i.ytimg.com/vi/vYuoECsqZy8/maxresdefault.jpg)"><span><b>Romantic</b><i>Ocean sunset</i></span></div>
+      <div class="mood" style="--c:#FF5A5A;background-image:url(https://i.ytimg.com/vi/GWZ5DR_udEY/maxresdefault.jpg)"><span><b>Angry</b><i>Lightning storm</i></span></div>
+      <div class="mood" style="--c:#A78BFA;background-image:url(https://i.ytimg.com/vi/CEJAoX-ooAI/maxresdefault.jpg)"><span><b>Stressed</b><i>Rainforest stream</i></span></div>
+      <div class="mood" style="--c:#9AA3D9;background-image:url(https://i.ytimg.com/vi/PLGoYuxBDNk/maxresdefault.jpg)"><span><b>Tired</b><i>Moon above the clouds</i></span></div>
+      <div class="mood" style="--c:#66FF9E;background-image:url(https://i.ytimg.com/vi/kllzzE30NAg/maxresdefault.jpg)"><span><b>Bored</b><i>The Milky Way</i></span></div>
+    </div>
+  </section>
 
-<section id="story"><div class="wrap">
-  <h2>The story</h2>
-  <p class="lead">Musicamp did not start as a robot. It grew out of experiments - some worked, some were switched off.</p>
-  <div class="timeline">
-    <div class="tl"><h3>Sound becomes waves</h3><p>The microphone's loudness flows into TouchDesigner and moves glowing waves.</p></div>
-    <div class="tl off" style="--c:#8F9AC6"><h3>A neon city</h3><p>Driving through a city on the beat. The flat blocks did not look like buildings, so it was switched off.</p></div>
-    <div class="tl"><h3>Stars and sound mountains</h3><p>A starfield with shooting stars on every beat and mountains drawn by the music.</p></div>
-    <div class="tl" style="--c:#FF6FB5"><h3>Seeing myself</h3><p>The webcam puts me inside the visuals as a glowing silhouette.</p></div>
-    <div class="tl" style="--c:#FFD84D"><h3>Musicamp is born</h3><p>If the screen can see me, it can also talk back - and choose the music.</p></div>
-    <div class="tl" style="--c:#FF5A5A"><h3>The hard part: me or the singer?</h3><p>The microphone heard song lyrics as commands. Four prototypes later: a Stop button inside the show, "Hey robot", and a lyrics check (11 out of 11 correct).</p></div>
-    <div class="tl" style="--c:#66FF9E"><h3>Home screen, settings, and the web</h3><p>A START screen for each new visitor, settings, and this website.</p></div>
-  </div>
-</div></section>
+  <!-- STORY -->
+  <section class="view" id="story">
+    <p class="kicker">Story</p>
+    <h2>How it was made</h2>
+    <p class="intro">Musicamp did not start as a robot. It grew out of experiments. Some worked, and some were switched off.</p>
+    <div class="story">
+      <div><h3>Sound becomes waves</h3><p>The microphone&rsquo;s loudness moves glowing waves in TouchDesigner.</p></div>
+      <div class="off"><h3>A neon city</h3><p>Driving through a city on the beat. The blocks did not look like buildings.</p></div>
+      <div><h3>Stars and sound mountains</h3><p>A starfield with shooting stars on every beat.</p></div>
+      <div><h3>Seeing myself</h3><p>The webcam puts me inside the visuals as a glowing outline.</p></div>
+      <div><h3>Musicamp is born</h3><p>If the screen can see me, it can talk back and choose the music.</p></div>
+      <div><h3>Me or the singer?</h3><p>The mic heard lyrics as commands. Four prototypes later: a Stop button, &ldquo;Hey robot&rdquo;, and a lyrics check.</p></div>
+      <div><h3>Home screen, settings, website</h3><p>A start screen for every new visitor, settings, and this site.</p></div>
+    </div>
+  </section>
 
-<section id="tools"><div class="wrap">
-  <h2>Built with</h2>
-  <div class="tools"><span>Python</span><span>TouchDesigner</span><span>MediaPipe (AI camera)</span><span>Speech recognition</span>
-    <span>YouTube</span><span>yt-dlp</span><span>lrclib.net lyrics</span><span>HTML, CSS &amp; JavaScript</span><span>AI coding assistant (Claude)</span></div>
-</div></section>
+  <!-- ABOUT -->
+  <section class="view" id="about">
+    <p class="kicker">About</p>
+    <h2>Two versions, one idea</h2>
+    <p class="intro">The full project needs a computer with TouchDesigner. The web version brings the same idea to a browser.</p>
+    <div class="about">
+      <table>
+        <tr><th></th><th>Full show</th><th>Web version</th></tr>
+        <tr><td>Talk</td><td>Always listening, &ldquo;Hey robot&rdquo;</td><td>Microphone in Chrome or Edge, or type</td></tr>
+        <tr><td>Songs</td><td>Any song on YouTube</td><td>107 checked songs, English and Khmer</td></tr>
+        <tr><td>Song mood</td><td>Read from the lyrics or the beat</td><td>From the song list</td></tr>
+        <tr><td>Camera</td><td>AI cut-out in Python</td><td>AI cut-out in your browser; the picture stays on your computer</td></tr>
+      </table>
+      <div>
+        <h3>Built with</h3>
+        <ul><li>Python and TouchDesigner</li><li>MediaPipe for the camera cut-out</li><li>Speech recognition and YouTube</li>
+            <li>HTML, CSS and JavaScript</li><li>Claude, an AI coding assistant</li></ul>
+        <div class="who"><b>NAVIT</b>Created by &middot; original work, 2026</div>
+        <div class="who"><b>Somnang Loeung</b>With support from</div>
+      </div>
+    </div>
+  </section>
+</main>
 
-<footer><div class="wrap row">
-  <span class="navit"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#FF6FB5" stroke-width="2.5"/>
-    <rect x="12" y="12" width="5" height="20" rx="2.5" fill="#FFFFFF"/><line x1="14.5" y1="14" x2="29.5" y2="30" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
-    <rect x="27" y="12" width="5" height="20" rx="2.5" fill="#FFFFFF"/></svg><b>NAVIT</b><span class="tag">&copy; 2026 &middot; original work</span></span>
-  <span class="sep"></span>
-  <span><span class="tag">With support from</span> <b>Somnang Loeung</b></span>
-</div></footer>
+<footer><span>&copy; 2026 NAVIT &middot; Original work</span><span>With support from Somnang Loeung</span></footer>
 
 <script>
-  // the demo video: set data-youtube-id on #demovideo and it appears here
+  // show one page at a time: #demo, #how, #moods, #story, #about (nothing = the welcome screen)
+  const views = [...document.querySelectorAll('.view')];
+  function show() {
+    const id = location.hash.slice(1);
+    const page = views.find((v) => v.id === id) || views[0];
+    views.forEach((v) => v.classList.toggle('on', v === page));
+    document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === '#' + page.id));
+    document.body.classList.toggle('home', page.id === 'home');
+    document.querySelector('main').scrollTop = 0;
+    scrollTo(0, 0);
+  }
+  addEventListener('hashchange', show);
+  show();
+
+  // demo video: set data-youtube-id on #demovideo and it appears
   const box = document.getElementById('demovideo'), id = box.dataset.youtubeId;
   if (id) box.innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(id)}" title="Musicamp demo"
     allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
