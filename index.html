@@ -50,18 +50,10 @@
 
   /* welcome */
   #home { justify-content: flex-end; padding-bottom: 9vh; margin: 0; max-width: none; }
-  #home h1 { font-size: clamp(44px, 6.4vw, 84px); line-height: 1.04; max-width: 940px; }
+  #home h1 { font-size: clamp(48px, 7.5vw, 104px); line-height: 1; letter-spacing: 0.06em; font-weight: 600; }
   #home p { color: rgba(242, 243, 245, 0.78); font-size: 19px; max-width: 520px; margin: 22px 0 34px; }
   #home .ctas { display: flex; gap: 12px; flex-wrap: wrap; }
   #home .small { margin-top: 22px; font-size: 14px; color: var(--faint); }
-
-  /* demo */
-  .video { width: 100%; max-width: min(920px, calc((100dvh - 430px) * 16 / 9)); aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; border: 1px solid var(--line);
-           background: #0E1118 url(https://i.ytimg.com/vi/A1Uq1cK8AP8/maxres2.jpg) center / cover; position: relative; }
-  .video iframe { width: 100%; height: 100%; border: 0; display: block; }
-  .video .soon { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-                 gap: 16px; background: rgba(7, 9, 13, 0.72); text-align: center; color: var(--muted); }
-  .video .soon b { color: var(--ink); font-size: 20px; font-weight: 600; }
 
   /* how it works */
   .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px; }
@@ -115,10 +107,9 @@
     .view { padding: 28px 22px 36px; }
     #home { min-height: calc(100dvh - 150px); }
     h2 { font-size: 32px; }
-    #home h1 { font-size: 40px; }
+    #home h1 { font-size: 52px; }
     .steps, .story, .about { grid-template-columns: 1fr; gap: 0; }
     .story { grid-template-rows: none; grid-auto-flow: row; }
-    .video { max-width: 100%; }
     .steps { gap: 28px; }
     .about { gap: 36px; }
     .moods { grid-template-columns: repeat(2, 1fr); }
@@ -132,7 +123,6 @@
 <header>
   <a class="logo" href="#"><img src="favicon.svg" alt="">Musicamp</a>
   <nav>
-    <a href="#demo">Demo</a>
     <a href="#how">How it works</a>
     <a href="#moods">Moods</a>
     <a href="#story">Story</a>
@@ -144,24 +134,12 @@
 <main>
   <!-- WELCOME (the only thing people see first) -->
   <section class="view on" id="home">
-    <h1>Tell it how you feel.<br>It plays the right song.</h1>
+    <h1>MUSICAMP</h1>
     <p>Musicamp is a talking music robot. It listens to your mood, picks a song for it, and turns the screen into a landscape that matches.</p>
     <div class="ctas">
       <a class="btn solid" href="try/">Try Musicamp</a>
-      <a class="btn line" href="#demo">Watch the demo</a>
     </div>
-    <div class="small">Works in Chrome and Edge on a computer &middot; English and Khmer</div>
-  </section>
-
-  <!-- DEMO -->
-  <section class="view" id="demo">
-    <p class="kicker">Demo</p>
-    <h2>The full show</h2>
-    <p class="intro">The full version runs live in TouchDesigner, with a microphone and a camera.</p>
-    <!-- DEMO VIDEO: put the YouTube id (the part after watch?v=) between the quotes of data-youtube-id -->
-    <div class="video" id="demovideo" data-youtube-id="">
-      <div class="soon"><b>Demo video coming soon</b><a class="btn line" href="try/">Try it yourself</a></div>
-    </div>
+    <div class="small">Works best on a computer with a microphone &middot; English and Khmer</div>
   </section>
 
   <!-- HOW IT WORKS -->
@@ -216,13 +194,14 @@
   <section class="view" id="about">
     <p class="kicker">About</p>
     <h2>Two versions, one idea</h2>
-    <p class="intro">The full project needs a computer with TouchDesigner. The web version brings the same idea to a browser.</p>
+    <p class="intro">The full project runs in TouchDesigner. The web version runs the same robot brain online, so anyone can try it.</p>
     <div class="about">
       <table>
         <tr><th></th><th>Full show</th><th>Web version</th></tr>
-        <tr><td>Talk</td><td>Always listening, &ldquo;Hey robot&rdquo;</td><td>Microphone in Chrome or Edge, or type</td></tr>
-        <tr><td>Songs</td><td>Any song on YouTube</td><td>107 checked songs, English and Khmer</td></tr>
-        <tr><td>Song mood</td><td>Read from the lyrics or the beat</td><td>From the song list</td></tr>
+        <tr><td>Talk</td><td>English and Khmer, &ldquo;Hey robot&rdquo;</td><td>English and Khmer, &ldquo;Hey robot&rdquo;, or type</td></tr>
+        <tr><td>Songs</td><td>Any song on YouTube, then related songs</td><td>Any song on YouTube, then related songs</td></tr>
+        <tr><td>Song mood</td><td>Read from the lyrics or the beat</td><td>Read from the lyrics</td></tr>
+        <tr><td>Visuals</td><td>TouchDesigner effects that move with the music</td><td>The same landscapes and robot in the browser</td></tr>
         <tr><td>Camera</td><td>AI cut-out in Python</td><td>AI cut-out in your browser; the picture stays on your computer</td></tr>
       </table>
       <div>
@@ -239,7 +218,7 @@
 <footer><span>&copy; 2026 NAVIT &middot; Original work</span><span>With support from Somnang Loeung</span></footer>
 
 <script>
-  // show one page at a time: #demo, #how, #moods, #story, #about (nothing = the welcome screen)
+  // show one page at a time: #how, #moods, #story, #about (nothing = the welcome screen)
   const views = [...document.querySelectorAll('.view')];
   function show() {
     const id = location.hash.slice(1);
@@ -253,9 +232,5 @@
   addEventListener('hashchange', show);
   show();
 
-  // demo video: set data-youtube-id on #demovideo and it appears
-  const box = document.getElementById('demovideo'), id = box.dataset.youtubeId;
-  if (id) box.innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(id)}" title="Musicamp demo"
-    allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
 </script>
 </body></html>

@@ -1,7 +1,9 @@
 // Musicamp Web - the music robot in your browser.
-// The same ideas as the full project (python/musicamp.py + TouchDesigner), rebuilt for a website:
-//   EARS  : the browser's speech recognition (Chrome / Edge)      BRAIN : mood words (English + Khmer)
-//   MUSIC : YouTube, from a checked song list (songs.js)           SHOW  : landscape, robot, you (camera AI)
+// Works like the full project (python/musicamp.py + TouchDesigner):
+//   EARS  : your microphone -> Google speech-to-text in English AND Khmer (on the server: api/robot.py)
+//   BRAIN : the same Python brain as the full project (on the server)
+//   MUSIC : ANY song on YouTube; when it ends, a related song from YouTube's Mix (never runs out)
+//   SHOW  : mood landscapes, the robot, and you cut out of the camera (MediaPipe AI, in the browser)
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -23,7 +25,7 @@ const STATUS_TEXT = { listening: 'Listening', hearing: 'Hearing you…', thinkin
                       speaking: 'Speaking', playing: 'Playing', ready: 'Ready' };
 const S = { screen: 'home', mood: 'calm', status: 'ready', say: 'Hi! Tell me how you feel.',
             current: null, paused: false, mouth: 0, voice: 0 };
-const DEFAULTS = { volume: 'high', voice: 'on', next: 'next', background: 'mood', camera: 'on', language: 'en' };
+const DEFAULTS = { volume: 'high', voice: 'on', next: 'next', background: 'mood', camera: 'on' };
 let settings = { ...DEFAULTS };
 try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('musicamp-settings') || '{}') }; } catch (e) { /* ignore */ }
 
@@ -123,150 +125,144 @@ function showYou(text, live) {
   $('you').classList.toggle('empty', !text);
 }
 
-// ---------------------------------------------------------------- 5. BRAIN (from python/musicamp.py)
-const MOOD_WORDS = {
-  happy: ['happy', 'good', 'great', 'glad', 'joy', 'awesome', 'fine', 'nice'],
-  sad: ['sad', 'feeling down', 'feel down', "i'm down", 'cry', 'upset', 'unhappy', 'depressed', 'heartbroken', 'feel bad', 'feeling bad'],
-  stressed: ['stress', 'anxious', 'worried', 'nervous', 'pressure', 'exam', 'overwhelm'],
-  excited: ['excited', 'hyped', 'pumped', 'energy', 'party', 'dance', "can't wait"],
-  tired: ['tired', 'sleepy', 'exhausted', 'lazy', 'drained'],
-  angry: ['angry', 'mad', 'annoyed', 'furious', 'frustrated', 'hate'],
-  calm: ['calm', 'relax', 'chill', 'peaceful', 'focus', 'study'],
-  romantic: ['love', 'crush', 'romantic', 'date'],
-  lonely: ['lonely', 'alone', 'miss'],
-  bored: ['bored', 'boring', 'nothing to do']
-};
-const KHMER_MOOD_WORDS = {
-  happy: ['សប្បាយ', 'រីករាយ'], sad: ['កើតទុក្ខ', 'ក្រៀមក្រំ', 'សោកសៅ', 'យំ', 'ខូចចិត្ត'],
-  stressed: ['ស្ត្រេស', 'តានតឹង', 'ព្រួយ', 'បារម្ភ'], excited: ['រំភើប', 'រាំ'], tired: ['ហត់', 'នឿយ', 'ងងុយ'],
-  angry: ['ខឹង'], calm: ['ស្ងប់', 'សម្រាក'], romantic: ['ស្នេហា', 'ស្រលាញ់', 'ស្រឡាញ់'], lonely: ['ឯកា', 'នឹក'], bored: ['អផ្សុក']
-};
-const WAKE_WORDS = ['robot', 'robert', 'row bot', 'musicamp', 'music camp', 'music champ'];
-const GREETING = ['hey', 'hi', 'hello', 'okay', 'ok', 'yo', 'oh', 'excuse', 'me'];
-const NEXT_PHRASES = ['next song', 'next one', 'different song', 'another song', 'another one', 'change the song', 'change song',
-                      'skip', 'something else', 'new song', 'other song', 'one more'];
-const STOP_PHRASES = ['stop the music', 'pause the music', 'stop the song', 'pause the song', 'stop music', 'stop playing', 'pause'];
-const KHMER_NEXT = ['បទបន្ទាប់', 'បទផ្សេង', 'ប្តូរបទ', 'ប្ដូរបទ', 'បទថ្មី'];
-const KHMER_WORDS = ['khmer', 'kmer', 'cambodian', 'cambodia', 'camera song', 'ខ្មែរ'];
-const KHMER_LETTERS = /[ក-៿]/;
-const REQUEST = /\b(?:can you play|could you play|please play|play|put on|i want to listen to|i wanna listen to|i want to hear|let me hear)\s+(.+)/i;
-const GENTLE = ['sad', 'lonely', 'romantic', 'calm', 'tired', 'stressed'];
-const has = (text, words) => words.some((w) => text.includes(w));
+// ---------------------------------------------------------------- 5. the BRAIN on the server (website/api/robot.py)
+// The same Python code as the full project: English + Khmer listening, ANY song on YouTube,
+// related songs from YouTube's Mix when a song ends, the song's mood from its lyrics.
+let memory = null;              // which songs were played (the server sends it back after every answer)
+let lyrics = '';                // the lyrics of the song playing now (to tell the singer from you)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function findMood(text) {
-  const lower = text.toLowerCase();
-  for (const [mood, words] of Object.entries(MOOD_WORDS)) if (words.some((w) => lower.includes(w))) return mood;
-  for (const [mood, words] of Object.entries(KHMER_MOOD_WORDS)) if (words.some((w) => text.includes(w))) return mood;
-  return null;
+async function brain(action, data = {}) {
+  const response = await fetch('/api/robot', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ do: action, memory, ...data })
+  });
+  const result = await response.json().catch(() => ({ error: 'no answer' }));
+  if (!response.ok || result.error) throw new Error(result.error || response.status);
+  return result;
 }
 
-function afterWakeWord(text) {          // "hey robot, next song" -> "next song"; no name at the START -> null
-  const lower = text.toLowerCase();
-  for (const word of WAKE_WORDS) {
-    const at = lower.indexOf(word);
-    if (at < 0) continue;
-    const before = lower.slice(0, at).split(/\s+/).filter(Boolean).map((w) => w.replace(/[,.!?]/g, ''));
-    if (before.every((w) => GREETING.includes(w))) return text.slice(at + word.length).replace(/^[\s,.!?]+|[\s,.!?]+$/g, '');
+// ---------------------------------------------------------------- 6. EARS: record a sentence (like record_phrase in Python)
+const RATE = 16000, BLOCK = 1600;                    // 0.1 s pieces of sound, 16 000 numbers a second
+const SPEECH_START = 3.0, SILENCE_TO_STOP = 1.4, MAX_PHRASE_SECONDS = 12, KEEP_BEFORE = 5, RESUME_AFTER = 10;
+const BUTTON_CLICKED = 'BUTTON', TIMED_OUT = 'TIMED_OUT';
+let micOn = false, recording = false, micQueue = [], roomNoise = null, partial = [], audioCtx = null, micStream = null;
+let waiter = null;
+function wake() { if (waiter) { const w = waiter; waiter = null; w(); } }        // new sound or a click: go on at once
+function pushBlock(block) { micQueue.push(block); wake(); }
+
+async function startMic() {
+  if (micOn) return true;
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaStreamSource(micStream);
+    const node = audioCtx.createScriptProcessor(4096, 1, 1);
+    const step = audioCtx.sampleRate / RATE;
+    let position = 0;
+    node.onaudioprocess = (event) => {                // the computer's sound rate -> 16 000 a second
+      if (!recording) { partial = []; position = 0; return; }
+      const input = event.inputBuffer.getChannelData(0);
+      for (; position < input.length; position += step) {
+        const from = Math.floor(position), to = Math.min(input.length, Math.floor(position + step));
+        let sum = 0;
+        for (let i = from; i < to; i++) sum += input[i];
+        const v = (sum / Math.max(1, to - from)) * 32767;
+        partial.push(Math.max(-32768, Math.min(32767, Math.round(v))));
+        if (partial.length === BLOCK) { pushBlock(Int16Array.from(partial)); partial = []; }
+      }
+      position -= input.length;
+    };
+    source.connect(node);
+    node.connect(audioCtx.destination);
+    micOn = true;
+  } catch (error) {
+    console.warn('microphone', error);
+    micOn = false;
   }
-  return null;
+  return micOn;
 }
 
-const ALL_SONGS = [
-  ...Object.entries(window.SONGS).flatMap(([mood, list]) => list.map((s) => ({ ...s, mood, khmer: false }))),
-  ...Object.entries(window.KHMER_SONGS).flatMap(([group, list]) => list.map((s) => ({ ...s, mood: group === 'gentle' ? 'calm' : 'happy', khmer: true })))
-];
-const words = (t) => t.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/)
-  .filter((w) => w && !['by', 'the', 'a', 'song', 'please', 'me', 'some', 'music', 'from', 'of', 'ft', 'feat'].includes(w));
+function level(block) {                               // loudness (RMS)
+  let sum = 0;
+  for (let i = 0; i < block.length; i++) sum += block[i] * block[i];
+  return Math.sqrt(sum / block.length);
+}
+const anyEvent = () => EV.button || EV.song || EV.typed || EV.home;
 
-function findSong(name) {               // "golden by harry styles" -> Golden; "ed sheeran" -> one of his songs
-  const asked = words(name);
-  if (!asked.length) return null;
-  let best = null, bestScore = 0;
-  for (const s of ALL_SONGS) {
-    const title = words(s.song), artist = words(s.artist);
-    const titleHit = title.length && title.every((w) => asked.includes(w));
-    const artistHit = artist.length && artist.filter((w) => asked.includes(w)).length >= Math.min(2, artist.length);
-    const score = (titleHit ? 2 + title.length : 0) + (artistHit ? 1 : 0);
-    if (score > bestScore || (score === bestScore && score > 0 && Math.random() < 0.4 && !titleHit)) { best = s; bestScore = score; }
+async function nextBlock() {
+  while (!micQueue.length) {
+    if (!micOn && anyEvent()) return null;
+    await new Promise((r) => { waiter = r; setTimeout(r, 500); });
   }
-  return bestScore > 0 ? best : null;
+  return micQueue.shift();
 }
 
-const played = new Set();
-function pickSong(mood, khmer) {
-  const pool = khmer ? window.KHMER_SONGS[GENTLE.includes(mood) ? 'gentle' : 'upbeat'] : window.SONGS[mood] || window.SONGS.calm;
-  let fresh = pool.filter((s) => !played.has(s.id) && s.id !== (S.current && S.current.id));
-  if (!fresh.length) { pool.forEach((s) => played.delete(s.id)); fresh = pool.filter((s) => s.id !== (S.current && S.current.id)); }
-  return { ...fresh[Math.floor(Math.random() * fresh.length)], khmer };
-}
-const name = (s) => s.artist ? `${s.song} by ${s.artist}` : s.song;
-
-async function handle(text, typed = false) {
-  text = (text || '').trim();
-  if (!text || S.screen === 'home' || busy) return;         // (while the robot speaks, it does not listen)
-  const lower = text.toLowerCase().replace(/[.!?]+$/, '');
-  const playing = S.current && !S.paused;
-  const wake = afterWakeWord(text);
-  if (playing && !typed) {                 // the mic also hears the SINGER: only short commands or "Hey robot, ..."
-    const short = lower.split(/\s+/).length <= 5;
-    if (!(short && (has(lower, NEXT_PHRASES) || has(lower, STOP_PHRASES) || has(text, KHMER_NEXT))) && wake === null) return;
+async function recordPhrase(stopOnButton = false, maxWait = null) {
+  const started = performance.now();
+  micQueue = []; recording = true;
+  try {
+    if (roomNoise === null) {                         // only the very first time: measure the room
+      const room = [];
+      for (let i = 0; i < 5; i++) { const b = await nextBlock(); if (!b) return BUTTON_CLICKED; room.push(level(b)); }
+      room.sort((x, y) => x - y);
+      roomNoise = Math.max(room[2], 30);
+    }
+    let noise = roomNoise, before = [], frames = [], talking = false, quiet = 0, recorded = 0;
+    while (true) {
+      if (stopOnButton && !talking && anyEvent()) return BUTTON_CLICKED;
+      const data = await nextBlock();
+      if (!data) return BUTTON_CLICKED;
+      const lvl = level(data), startLevel = noise * SPEECH_START;
+      S.voice = Math.min(lvl / (startLevel * 3), 1);
+      renderRobot();
+      if (!talking) {
+        if (maxWait !== null && (performance.now() - started) / 1000 > maxWait) return TIMED_OUT;
+        before = [...before, data].slice(-KEEP_BEFORE);     // keep your first word
+        if (lvl > startLevel) {
+          talking = true;
+          frames = [...before];
+          if (!(S.current && !S.paused)) { S.status = 'hearing'; render(); }
+        } else {                                       // follow the room: fast when quieter, slowly when louder
+          const speed = lvl < noise ? 0.3 : 0.05;
+          noise = Math.max(noise * (1 - speed) + lvl * speed, 30);
+          roomNoise = noise;
+        }
+        continue;
+      }
+      frames.push(data);
+      recorded += 0.1;
+      quiet = lvl < startLevel * 0.6 ? quiet + 0.1 : 0;
+      if (quiet >= SILENCE_TO_STOP || recorded >= MAX_PHRASE_SECONDS) break;
+    }
+    const all = new Int16Array(frames.length * BLOCK);
+    frames.forEach((f, i) => all.set(f, i * BLOCK));
+    return all;
+  } finally {
+    recording = false;
+    S.voice = 0;
   }
-  clearTimeout(resumeTimer);
-  showYou(text, false);
-  let ask = wake !== null ? wake : text;
-  const askLower = ask.toLowerCase();
-  if (wake === '') {                       // only "Hey robot"
-    if (playing) pauseSong();
-    await speak('Yes? How are you feeling?');
-    listenNow();
-    if (S.current) resumeTimer = setTimeout(() => { if (S.paused) resumeSong(); }, 10000);
-    return;
-  }
-  if (has(askLower, STOP_PHRASES) && !REQUEST.test(ask)) {
-    if (S.current) { pauseSong(); await speak('Okay, I paused the music.'); listenNow(); }
-    return;
-  }
-  const khmer = settings.language === 'km' || has(askLower, KHMER_WORDS) || KHMER_LETTERS.test(ask);
-  const mood = findMood(ask);
-  if (has(askLower, NEXT_PHRASES) || has(ask, KHMER_NEXT)) {
-    const keepKhmer = S.current ? S.current.khmer : khmer;
-    const song = pickSong(S.mood, keepKhmer);
-    return playSong(song, S.mood, `Sure! Here is another one: ${name(song)}.`);
-  }
-  const request = REQUEST.exec(ask);
-  if (request && !(khmer && has(request[1].toLowerCase(), KHMER_WORDS))) {
-    const found = findSong(request[1]);
-    if (found) return playSong(found, found.khmer ? (mood || S.mood) : found.mood, `Great choice! Playing ${name(found)}.`);
-    const song = pickSong(mood || S.mood, khmer);
-    return playSong(song, mood || S.mood,
-      `I don't have that one in my web song list yet, so here is one I think you'll like: ${name(song)}.`);
-  }
-  if (mood) {
-    const song = pickSong(mood, khmer);
-    return playSong(song, mood, khmer ? `You sound ${mood}. Here is a Khmer song for you: ${name(song)}.`
-                                      : `It sounds like you're feeling ${mood}. Let's listen to ${name(song)}.`);
-  }
-  if (khmer) {
-    const song = pickSong(S.mood, true);
-    return playSong(song, S.mood, `Here is a Khmer song for you: ${name(song)}.`);
-  }
-  if (/\b(hi|hello|hey)\b/.test(askLower)) { await speak('Hi! Tell me how you feel, and I will find a song for you.'); return listenNow(); }
-  await speak('Tell me how you feel, or say "play" and a song name.');
-  listenNow();
 }
 
-// ---------------------------------------------------------------- 6. VOICE (speaking + listening)
-let busy = false, mouthTimer = null, resumeTimer = null;
+function toBase64(samples) {
+  const bytes = new Uint8Array(samples.buffer);
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+// ---------------------------------------------------------------- 7. VOICE (the robot speaks)
+let mouthTimer = null;
 function speak(text) {
-  stopListening();
-  busy = true;
   show(text, 'speaking');
   clearInterval(mouthTimer);
   mouthTimer = setInterval(() => { S.mouth = 0.2 + Math.random() * 0.8; renderRobot(); }, 90);
   return new Promise((done) => {
     let finished = false;
-    const end = () => { if (finished) return; finished = true; clearInterval(mouthTimer); S.mouth = 0; busy = false; done(); };
-    const spoken = text.replace(/[ក-៿]+/g, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim() || 'Here is your song!';
+    const end = () => { if (finished) return; finished = true; clearInterval(mouthTimer); S.mouth = 0; done(); };
+    const spoken = text.replace(/[ក-៿᧠-᧿]+/g, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim()
+      || 'Here is your song!';
     if (settings.voice === 'off' || !('speechSynthesis' in window)) {
       setTimeout(end, Math.min(Math.max(1500, text.length * 45), 5000));       // time to read it
       return;
@@ -276,56 +272,11 @@ function speak(text) {
     u.onend = end; u.onerror = end;
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
-    setTimeout(end, 15000);                                                    // never wait forever
+    setTimeout(end, 2500 + spoken.length * 80);                                // never wait forever
   });
 }
 
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, recRunning = false, wantListen = false, micBlocked = false;
-function listenNow() {
-  if (S.screen === 'home') return;
-  if (S.current && !S.paused) show('Enjoy the song! Say "Hey robot" or "next song", or click Stop to talk.', 'playing');
-  else show(micBlocked || !Recognition ? 'Type how you feel at the bottom and press Enter.' : "I'm listening... How do you feel today?", 'listening');
-  startListening();
-}
-function startListening() {
-  wantListen = true;
-  if (!Recognition || micBlocked || recRunning || busy || S.screen === 'home') return;
-  rec = new Recognition();
-  rec.lang = settings.language === 'km' ? 'km-KH' : 'en-US';
-  rec.continuous = true;
-  rec.interimResults = true;
-  rec.onresult = (event) => {
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const said = event.results[i][0].transcript.trim();
-      const playing = S.current && !S.paused;
-      if (!event.results[i].isFinal) {
-        if (!playing || afterWakeWord(said) !== null) {
-          showYou(said, true);
-          S.voice = 0.6; if (!playing) { S.status = 'hearing'; render(); }
-        }
-      } else {
-        S.voice = 0;
-        handle(said);
-      }
-    }
-  };
-  rec.onerror = (event) => {
-    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-      micBlocked = true;
-      show('I can\'t hear you - allow the microphone, or type how you feel at the bottom.', 'ready');
-    }
-  };
-  rec.onend = () => { recRunning = false; if (wantListen && !busy) setTimeout(startListening, 300); };
-  try { rec.start(); recRunning = true; } catch (error) { recRunning = false; }
-}
-function stopListening() {
-  wantListen = false;
-  if (rec) { try { rec.abort(); } catch (error) { /* already stopped */ } }
-  recRunning = false;
-}
-
-// ---------------------------------------------------------------- 7. MUSIC + BACKGROUND (YouTube)
+// ---------------------------------------------------------------- 8. MUSIC + BACKGROUND (YouTube)
 let musicPlayer = null, bgPlayer = null, musicReady = false, bgMood = '';
 const VOLUME = { low: 35, medium: 65, high: 100 };
 window.onYouTubeIframeAPIReady = () => {
@@ -334,8 +285,12 @@ window.onYouTubeIframeAPIReady = () => {
     playerVars: { autoplay: 1, rel: 0, playsinline: 1, controls: 1, modestbranding: 1, origin: location.origin },
     events: {
       onReady: () => { musicReady = true; musicPlayer.setVolume(VOLUME[settings.volume]); },
-      onStateChange: (e) => { if (e.data === YT.PlayerState.ENDED) songEnded(); },
-      onError: () => songFailed()
+      onStateChange: (e) => {
+        if (e.data === YT.PlayerState.ENDED && S.current) { EV.song = { what: 'ended', video: S.current.id }; wake(); }
+      },
+      onError: () => {
+        if (S.current) { EV.song = { what: 'gave up', video: S.current.id, at: musicPlayer.getCurrentTime ? musicPlayer.getCurrentTime() : 0 }; wake(); }
+      }
     }
   });
   const first = randomOf(window.BACKGROUNDS.calm);
@@ -364,37 +319,171 @@ function setBackground(mood, force = false) {
   setTimeout(() => { bgPlayer.loadVideoById({ videoId: randomOf(window.BACKGROUNDS[want]), startSeconds: 30 }); bgPlayer.mute(); }, 1200);
 }
 
-async function playSong(song, mood, reply) {
-  S.mood = mood || S.mood;
-  setBackground(S.mood);
-  played.add(song.id);
-  if (S.current && !S.paused && musicReady) musicPlayer.pauseVideo();
-  await speak(reply);
-  S.current = song; S.paused = false;
-  if (musicReady) { musicPlayer.setVolume(VOLUME[settings.volume]); musicPlayer.loadVideoById(song.id); }
+function setMood(mood) {
+  if (!MOOD_COLORS[mood]) return;
+  S.mood = mood;
+  if (memory) memory.last_mood = mood;
+  setBackground(mood);
   render();
-  listenNow();
 }
-function pauseSong() { if (!S.current) return; S.paused = true; if (musicReady) musicPlayer.pauseVideo(); render(); }
-function resumeSong() { if (!S.current) return; S.paused = false; if (musicReady) musicPlayer.playVideo(); listenNow(); }
 
-async function songEnded() {
-  if (!S.current || S.paused) return;
-  if (settings.next === 'stop') {                           // Settings: When a song ends = Wait for me
-    S.current = null; render();
-    await speak('That song finished. How do you feel now?');
-    return listenNow();
+function startSong(found, start = 0) {
+  S.current = { id: found.video_id, title: found.video_title, song: found.song, artist: found.artist,
+                request_type: found.request_type, asked: found.asked };
+  S.paused = false;
+  lyrics = '';
+  if (musicReady) {
+    musicPlayer.setVolume(VOLUME[settings.volume]);
+    musicPlayer.loadVideoById({ videoId: found.video_id, startSeconds: start });
   }
-  const song = pickSong(S.mood, S.current.khmer);
-  playSong(song, S.mood, `Up next, another song for your mood: ${name(song)}.`);
+  render();
+  const id = found.video_id;
+  if (found.request_type === 'request') show('Reading about this song to feel its mood...', 'playing');
+  brain('analyze', { video_id: id, video_title: found.video_title, song: found.song, artist: found.artist,
+                     asked: found.asked, request_type: found.request_type })
+    .then((a) => {
+      if (!S.current || S.current.id !== id) return;
+      lyrics = a.lyrics || '';
+      if (a.mood) { setMood(a.mood); show(`This song feels ${a.mood} - ${a.why}`, 'playing'); }
+    })
+    .catch(() => {});
 }
-function songFailed() {                                     // a video that will not play here: try another one
-  if (!S.current) return;
-  const song = pickSong(S.mood, S.current.khmer);
-  playSong(song, S.mood, `That video can't play here, so here is ${name(song)}.`);
+function stopMusic() { if (!S.current) return; S.paused = true; if (musicReady) musicPlayer.pauseVideo(); render(); }
+function resumeMusic() { if (!S.current) return; S.paused = false; if (musicReady) musicPlayer.playVideo(); render(); }
+
+// backup when the brain can't be reached: the checked song list (songs.js)
+function offlineAnswer(said) {
+  const lower = said.toLowerCase();
+  const words = { happy: ['happy', 'good', 'great'], sad: ['sad', 'cry', 'upset'], stressed: ['stress', 'worried', 'exam'],
+                  excited: ['excited', 'party', 'dance'], tired: ['tired', 'sleepy'], angry: ['angry', 'mad'],
+                  calm: ['calm', 'relax', 'chill'], romantic: ['love', 'crush'], lonely: ['lonely', 'alone', 'miss'], bored: ['bored'] };
+  const mood = Object.keys(words).find((m) => words[m].some((w) => lower.includes(w))) || S.mood;
+  const song = randomOf(window.SONGS[mood] || window.SONGS.calm);
+  return { found: true, mood, video_id: song.id, video_title: song.song, song: song.song, artist: song.artist,
+           request_type: 'mood', asked: song.song,
+           reply: `I can't reach YouTube search right now, so here is ${song.song} by ${song.artist}.` };
 }
 
-// ---------------------------------------------------------------- 8. YOU, cut out of the camera (MediaPipe, runs in the browser)
+async function answerFeeling(said, khmer = '') {
+  show('Hmm, let me think...', 'thinking');
+  let found;
+  try { found = await brain('answer', { said, khmer }); memory = found.memory; }
+  catch (error) { console.warn('brain', error); found = offlineAnswer(said); }
+  setMood(found.mood);
+  await speak(found.reply);
+  if (!found.found) return false;
+  startSong(found);
+  return true;
+}
+
+async function handleSongEvent(info) {
+  if (!S.current || info.video !== S.current.id) return true;       // an old video's message: ignore
+  if (info.what === 'ended' && settings.next === 'stop') {          // Settings: When a song ends = Wait for me
+    S.current = null; render();
+    return false;
+  }
+  show(info.what === 'ended' ? 'Finding a song like that one...' : 'That video stopped - finding another one...', 'thinking');
+  let r;
+  try {
+    r = await brain('ended', { what: info.what, at: info.at || 0, video_id: S.current.id,
+                               song: S.current.song, artist: S.current.artist });
+    memory = r.memory;
+  } catch (error) {
+    console.warn('brain', error);
+    r = { kind: 'play', ...offlineAnswer(S.mood) };
+  }
+  if (r.kind === 'other') {                                        // the same song from another upload
+    S.current.id = r.video_id;
+    if (musicReady) musicPlayer.loadVideoById({ videoId: r.video_id, startSeconds: r.start || 0 });
+    show('The video stopped - continuing the song from another upload.', 'playing');
+    return true;
+  }
+  setMood(r.mood);
+  await speak(r.reply);
+  if (!r.found) { S.current = null; render(); return false; }
+  startSong(r);
+  return true;
+}
+
+// ---------------------------------------------------------------- 9. ALWAYS LISTENING (like hands_free in Python)
+const EV = { button: null, song: null, typed: null, home: false };
+let loopId = 0;
+
+async function handsFree() {
+  const me = ++loopId;
+  const alive = () => me === loopId && S.screen !== 'home';
+  let musicPlaying = false, resumeIfQuiet = false;
+  let waitingText = micOn ? "I'm listening... How do you feel today?" : 'Type how you feel at the bottom and press Enter.';
+  while (alive()) { try {                              // (one error never stops the robot listening)
+    if (EV.song) {                                        // the song ended / the video failed
+      const info = EV.song; EV.song = null;
+      if (!S.paused) { musicPlaying = await handleSongEvent(info); resumeIfQuiet = false; continue; }
+    }
+    if (EV.button) {                                      // Stop song & talk / Resume song
+      const action = EV.button; EV.button = null;
+      if (action === 'stop') { musicPlaying = false; resumeIfQuiet = false; waitingText = "Music paused. I'm listening..."; }
+      if (action === 'resume') { musicPlaying = true; resumeIfQuiet = false; }
+    }
+    if (EV.typed) {                                       // typed at the bottom: the same checks as speech
+      const text = EV.typed; EV.typed = null;
+      if (musicPlaying) { stopMusic(); musicPlaying = false; }
+      resumeIfQuiet = false;
+      showYou(text, false);
+      show('Hmm, let me think...', 'thinking');
+      let typed;
+      try { typed = await brain('typed', { text }); } catch (error) { typed = { kind: 'answer', said: text }; }
+      if (typed.kind === 'stop') { if (S.current) await speak('Okay, I paused the music.'); continue; }
+      if (typed.kind === 'wake') { await speak('Yes? How are you feeling?'); continue; }
+      musicPlaying = await answerFeeling(typed.said || text, '');
+      continue;
+    }
+    if (musicPlaying) show('Enjoy the song! Say "Hey robot" or "next song", or click Stop to talk.', 'playing');
+    else show(waitingText, 'listening');
+    const raw = await recordPhrase(true, resumeIfQuiet ? RESUME_AFTER : null);
+    if (!alive()) return;
+    if (raw === BUTTON_CLICKED) continue;
+    if (raw === TIMED_OUT) { resumeMusic(); musicPlaying = true; resumeIfQuiet = false; continue; }
+    if (!musicPlaying) show('Hmm, let me think...', 'thinking');
+    let heard;
+    try {
+      heard = await brain('hear', { audio: toBase64(raw), music_playing: musicPlaying, resume_if_quiet: resumeIfQuiet,
+                                    lyrics, video_id: S.current ? S.current.id : '' });
+    } catch (error) {
+      console.warn('brain', error);
+      waitingText = "I can't reach my brain on the internet. Type how you feel at the bottom.";
+      await sleep(1500);
+      continue;
+    }
+    if (!alive()) return;
+    const wasPlaying = musicPlaying;
+    if (resumeIfQuiet) {
+      resumeIfQuiet = false;
+      if (heard.kind === 'resume') { resumeMusic(); musicPlaying = true; continue; }
+    }
+    if (heard.kind === 'nothing') {
+      if (heard.unclear) waitingText = "Sorry, I didn't catch that. Please say it again.";
+      continue;
+    }
+    waitingText = "I'm listening... How do you feel today?";
+    if (heard.kind === 'ignored') continue;                // song lyrics / talking to someone else
+    if (heard.kind === 'chatter') {
+      showYou(heard.said, false);
+      waitingText = 'Tell me how you feel, or say "play" and a song name.';
+      continue;
+    }
+    if (musicPlaying) { stopMusic(); musicPlaying = false; }
+    showYou(heard.heard || heard.said, false);
+    if (heard.kind === 'stop') { await speak('Okay, I paused the music.'); continue; }
+    if (heard.kind === 'wake') {
+      await speak('Yes? How are you feeling?');
+      resumeIfQuiet = wasPlaying;                         // nothing useful next -> the song continues
+      continue;
+    }
+    musicPlaying = await answerFeeling(heard.said, heard.khmer || '');
+  } catch (error) { console.warn('robot', error); await sleep(1000); } }
+}
+
+// ---------------------------------------------------------------- 10. YOU, cut out of the camera (MediaPipe, runs in the browser)
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0';
 const video = $('cam'), meCanvas = $('me'), me = meCanvas.getContext('2d');
 const maskCanvas = document.createElement('canvas'), maskCtx = maskCanvas.getContext('2d');
@@ -473,7 +562,7 @@ function drawMe() {
   me.restore();
 }
 
-// ---------------------------------------------------------------- 9. buttons
+// ---------------------------------------------------------------- 11. buttons
 function applySettings() {
   document.querySelectorAll('#settings .opts').forEach((group) => {
     group.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', settings[group.dataset.key] === b.dataset.v));
@@ -487,7 +576,6 @@ document.querySelectorAll('#settings .opts button').forEach((b) => b.addEventLis
   if (key === 'volume' && musicReady) musicPlayer.setVolume(VOLUME[value]);
   if (key === 'background') setBackground(S.mood);
   if (key === 'camera' && S.screen !== 'home') { if (value === 'on') startCamera(); else stopCamera(); }
-  if (key === 'language') { stopListening(); if (!busy) startListening(); }
 }));
 const openSettings = (open) => {
   $('settings').classList.toggle('closed', !open);
@@ -498,42 +586,44 @@ $('setbtn').addEventListener('click', () => openSettings($('settings').classList
 $('setdone').addEventListener('click', () => openSettings(false));
 $('setshade').addEventListener('click', () => openSettings(false));
 
-$('stopbtn').addEventListener('click', async () => {
+$('stopbtn').addEventListener('click', () => {
   if (!S.current) return;
-  clearTimeout(resumeTimer);
-  if (S.paused) return resumeSong();
-  pauseSong();
-  show('Music paused. I\'m listening...', 'listening');
-  startListening();
+  if (S.paused) { resumeMusic(); EV.button = 'resume'; }
+  else { stopMusic(); EV.button = 'stop'; }
+  wake();
 });
 
 $('you').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('youtext').value.replace(/[“”]/g, '').trim();
   $('youtext').blur();
-  handle(text, true);
+  if (text && S.screen !== 'home') { EV.typed = text; wake(); }
 });
 $('youtext').addEventListener('focus', () => $('youtext').select());
 
 $('helpbtn').addEventListener('click', () => { $('home').classList.add('helping'); $('guide').classList.remove('closed'); });
-for (const id of ['guide']) $(id).addEventListener('click', closeHelp);
+$('guide').addEventListener('click', closeHelp);
 document.querySelector('#home .shade').addEventListener('click', closeHelp);
 function closeHelp() { $('home').classList.remove('helping'); $('guide').classList.add('closed'); }
 
 $('startbtn').addEventListener('click', async () => {
   S.screen = 'show';
-  S.mood = 'calm';
-  render();
-  setBackground('calm');
+  Object.assign(EV, { button: null, song: null, typed: null, home: false });
+  setMood('calm');
   startCamera();
-  await new Promise((r) => setTimeout(r, 900));             // the home screen fades away first
+  const mic = startMic();                                   // asks for the microphone (needs this click)
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  await sleep(900);                                         // the home screen fades away first
+  await mic;
+  if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();
   await speak("Hi, I'm Musicamp! Tell me how you feel, and I'll find the perfect song for you.");
-  listenNow();
+  handsFree();
 });
 
 $('homebtn').addEventListener('click', () => {
-  clearTimeout(resumeTimer);
-  stopListening();
+  loopId++;                                                 // the listening loop stops
+  EV.home = true;
+  wake();
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   if (S.current && musicReady) musicPlayer.stopVideo();
   stopCamera();
@@ -560,4 +650,8 @@ api.src = 'https://www.youtube.com/iframe_api';
 document.head.appendChild(api);
 
 // for testing in the browser console
-window.musicamp = { handle, S, settings, findSong, pickSong };
+window.musicamp = { S, EV, settings, wake, brain, answerFeeling, get memory() { return memory; },
+  feedMic(samples) {                                  // test: pretend these 16 kHz samples came from the microphone
+    micOn = true;
+    for (let i = 0; i + BLOCK <= samples.length; i += BLOCK) pushBlock(Int16Array.from(samples.subarray(i, i + BLOCK)));
+  } };
