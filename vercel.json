@@ -1,0 +1,9 @@
+{
+  "cleanUrls": true,
+  "headers": [
+    {
+      "source": "/try/(.*)",
+      "headers": [{ "key": "Permissions-Policy", "value": "microphone=(self), camera=(self), autoplay=*" }]
+    }
+  ]
+}
