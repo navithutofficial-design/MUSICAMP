@@ -9,11 +9,20 @@ const $ = (id) => document.getElementById(id);
 const stage = $('stage');
 
 // ---------------------------------------------------------------- 1. fit the 1280 x 720 stage to the window
+// The design is 16:9. On other screen shapes the background fills the whole window and the
+// corner items move out to the real corners (--px / --py = the extra space on each side).
 function fit() {
   const scale = Math.min(innerWidth / 1280, innerHeight / 720);
   stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+  const px = Math.max(0, (innerWidth / scale - 1280) / 2), py = Math.max(0, (innerHeight / scale - 720) / 2);
+  const bgWidth = Math.max(1280 + 2 * px, (720 + 2 * py) * 16 / 9) * 1.375;   // the background video covers it all
+  stage.style.setProperty('--px', px + 'px');
+  stage.style.setProperty('--py', py + 'px');
+  stage.style.setProperty('--bgw', bgWidth + 'px');
+  stage.style.setProperty('--bgh', bgWidth * 9 / 16 + 'px');
 }
 addEventListener('resize', fit);
+addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });   // the page never scrolls
 fit();
 
 // ---------------------------------------------------------------- 2. state + settings
@@ -675,10 +684,10 @@ $('homebtn').addEventListener('click', () => {
 });
 
 // a quiet starry sky on the home screen
-for (let i = 0; i < 70; i++) {
+for (let i = 0; i < 280; i++) {
   const star = document.createElement('i');
-  star.style.left = (Math.random() * 1280) + 'px';
-  star.style.top = (Math.random() * 720) + 'px';
+  star.style.left = (Math.random() * 3200 - 960) + 'px';           // also out to the edges of wide screens
+  star.style.top = (Math.random() * 1600 - 440) + 'px';
   star.style.opacity = (0.25 + Math.random() * 0.6).toFixed(2);
   star.style.animationDelay = (-Math.random() * 4).toFixed(2) + 's';
   $('stars').appendChild(star);

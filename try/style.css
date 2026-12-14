@@ -2,10 +2,20 @@
    that app.js scales to fit the window. */
 :root { --mood: #3FD7F2; --c1: #3FD7F2; --c2: #7B5CFF; --glass: rgba(10, 15, 36, 0.78);
         --ink: #EEF2FB; --soft: #B9C3E6; --pink: #FF6FB5; }
-html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+html, body { margin: 0; height: 100%; background: #05081A; overflow: hidden; }
+body { position: fixed; inset: 0; overflow: clip; }      /* the window cuts off what is bigger than it: never scrolls */
 body { font-family: 'Inter', 'Segoe UI', 'Khmer OS Battambang', 'Khmer UI', Arial, sans-serif; color: var(--ink); }
-#stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; overflow: hidden;
-         transform-origin: center center; background: #05081A; }
+#stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; overflow: visible;
+         transform-origin: center center; --px: 0px; --py: 0px; --bgw: 1760px; --bgh: 990px; }
+/* layers that fill the WHOLE window, whatever its shape */
+#bg, #grade, #setshade { inset: calc(-1 * var(--py)) calc(-1 * var(--px)) !important; }
+/* items that sit in the corners move out to the real corners */
+#musicbox, #now { margin-left: calc(-1 * var(--px)); margin-top: calc(-1 * var(--py)); }
+#stopbtn { margin-left: calc(-1 * var(--px)); margin-bottom: calc(-1 * var(--py)); }
+#stage #you { margin-bottom: calc(-1 * var(--py)); }
+#bubble, #robotsvg { margin-left: var(--px); }
+#topbar .tb { margin-left: var(--px); margin-top: var(--py); }
+#me { margin-top: var(--py); }
 #cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
@@ -13,7 +23,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-off
 /* ---- background landscape ---- */
 #bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; transition: opacity 1.2s ease, filter 1.2s ease; }
 #bg.fading { opacity: 0; filter: blur(14px); }
-#bg iframe { position: absolute; left: 50%; top: 50%; width: 1760px; height: 990px; transform: translate(-50%, -50%); border: 0; }
+#bg iframe { position: absolute; left: 50%; top: 50%; width: var(--bgw); height: var(--bgh); transform: translate(-50%, -50%); border: 0; }
 #grade { position: absolute; inset: 0; pointer-events: none;
          background: radial-gradient(ellipse at 50% 45%, transparent 35%, rgba(3, 4, 15, 0.7) 100%),
                      linear-gradient(180deg, rgba(5, 8, 26, 0.45), rgba(5, 8, 26, 0.25) 40%, rgba(5, 8, 26, 0.55));
@@ -145,10 +155,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-off
            font-family: 'Space Grotesk', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; letter-spacing: 2px; }
 
 /* ---- home screen ---- */
-#home { position: absolute; inset: 0; z-index: 5; overflow: hidden;
-        background: radial-gradient(ellipse at 50% 42%, #101C4A 0%, #070B26 48%, #03040F 100%);
+#home { position: absolute; inset: 0; z-index: 5; overflow: visible;
         transition: opacity 900ms ease, visibility 0s linear 900ms; }
 #home.gone { opacity: 0; visibility: hidden; }
+#home::before { content: ""; position: absolute; inset: calc(-1 * var(--py)) calc(-1 * var(--px)); z-index: -1;
+                background: radial-gradient(ellipse at 50% 42%, #101C4A 0%, #070B26 48%, #03040F 100%); }
+#home { isolation: isolate; }
 #home .aurora { position: absolute; width: 820px; height: 380px; border-radius: 50%; filter: blur(80px); opacity: 0.20;
                 animation: drift 20s ease-in-out infinite alternate; }
 #home .a1 { left: -200px; top: -160px; background: #3FD7F2; }
@@ -187,7 +199,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-off
 #homefoot .navit b { font-family: 'Space Grotesk', 'Segoe UI', sans-serif; font-size: 16px; letter-spacing: 4px; color: #FFFFFF; }
 #homefoot .back { color: #DDE3F7; text-decoration: none; font-size: 14px; font-weight: 600; }
 #homefoot .back:hover { color: #fff; text-decoration: underline; }
-#home .shade { position: absolute; inset: 0; background: rgba(2, 3, 12, 0.72); opacity: 0; transition: opacity 300ms ease; pointer-events: none; }
+#home .shade { position: absolute; inset: calc(-1 * var(--py)) calc(-1 * var(--px)); background: rgba(2, 3, 12, 0.72); opacity: 0; transition: opacity 300ms ease; pointer-events: none; }
 #home.helping .shade { opacity: 1; pointer-events: auto; }
 #guide { position: absolute; left: 330px; top: 108px; width: 620px; box-sizing: border-box; padding: 26px 30px 22px; border-radius: 20px;
          background: rgba(7, 10, 30, 0.96); border: 1.5px solid rgba(63, 215, 242, 0.7); box-shadow: 0 0 40px rgba(63, 215, 242, 0.3);
