@@ -1,12 +1,22 @@
 {
+  "regions": [
+    "sin1"
+  ],
   "cleanUrls": true,
   "functions": {
-    "api/robot.py": { "maxDuration": 30 }
+    "api/robot.py": {
+      "maxDuration": 30
+    }
   },
   "headers": [
     {
       "source": "/try/(.*)",
-      "headers": [{ "key": "Permissions-Policy", "value": "microphone=(self), camera=(self), autoplay=*" }]
+      "headers": [
+        {
+          "key": "Permissions-Policy",
+          "value": "microphone=(self), camera=(self), autoplay=*"
+        }
+      ]
     }
   ]
 }

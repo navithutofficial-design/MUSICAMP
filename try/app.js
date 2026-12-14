@@ -132,7 +132,9 @@ let memory = null;              // which songs were played (the server sends it 
 let lyrics = '';                // the lyrics of the song playing now (to tell the singer from you)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+let lastAsk = 0;
 async function brain(action, data = {}) {
+  lastAsk = Date.now();
   const response = await fetch('/api/robot', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ do: action, memory, ...data })
@@ -142,9 +144,15 @@ async function brain(action, data = {}) {
   return result;
 }
 
+// Wake the brain up early (the first answer of a sleeping server is slow), and keep it awake while you use it.
+function warmUp() { lastAsk = Date.now(); fetch('/api/robot', { cache: 'no-store' }).catch(() => {}); }
+warmUp();
+setInterval(() => { if (S.screen !== 'home' && Date.now() - lastAsk > 60000) warmUp(); }, 15000);
+
 // ---------------------------------------------------------------- 6. EARS: record a sentence (like record_phrase in Python)
 const RATE = 16000, BLOCK = 1600;                    // 0.1 s pieces of sound, 16 000 numbers a second
-const SPEECH_START = 3.0, SILENCE_TO_STOP = 1.4, MAX_PHRASE_SECONDS = 12, KEEP_BEFORE = 5, RESUME_AFTER = 10;
+const SPEECH_START = 2.5, SILENCE_TO_STOP = 1.0, MAX_PHRASE_SECONDS = 12, KEEP_BEFORE = 5, RESUME_AFTER = 10;
+const KEEP_AFTER = 3;                                 // send only 0.3 s of the quiet after you stop (smaller, faster)
 const BUTTON_CLICKED = 'BUTTON', TIMED_OUT = 'TIMED_OUT';
 let micOn = false, recording = false, micQueue = [], roomNoise = null, partial = [], audioCtx = null, micStream = null;
 let waiter = null;
@@ -154,11 +162,16 @@ function pushBlock(block) { micQueue.push(block); wake(); }
 async function startMic() {
   if (micOn) return true;
   try {
+    // made during the click, so phones let it run
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    // echo cancelling = it does not hear its own voice and the music; no noise suppression = your voice stays
+    // natural and quiet words are not cut (like the full project's microphone)
     micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true, channelCount: 1 } });
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
     const source = audioCtx.createMediaStreamSource(micStream);
-    const node = audioCtx.createScriptProcessor(4096, 1, 1);
+    const node = audioCtx.createScriptProcessor(2048, 1, 1);
     const step = audioCtx.sampleRate / RATE;
     let position = 0;
     node.onaudioprocess = (event) => {                // the computer's sound rate -> 16 000 a second
@@ -191,9 +204,9 @@ function level(block) {                               // loudness (RMS)
 }
 const anyEvent = () => EV.button || EV.song || EV.typed || EV.home;
 
-async function nextBlock() {
+async function nextBlock(stopOnEvents = false) {      // (a click / song end never waits for the microphone)
   while (!micQueue.length) {
-    if (!micOn && anyEvent()) return null;
+    if ((!micOn || stopOnEvents) && anyEvent()) return null;
     await new Promise((r) => { waiter = r; setTimeout(r, 500); });
   }
   return micQueue.shift();
@@ -205,14 +218,14 @@ async function recordPhrase(stopOnButton = false, maxWait = null) {
   try {
     if (roomNoise === null) {                         // only the very first time: measure the room
       const room = [];
-      for (let i = 0; i < 5; i++) { const b = await nextBlock(); if (!b) return BUTTON_CLICKED; room.push(level(b)); }
+      for (let i = 0; i < 5; i++) { const b = await nextBlock(stopOnButton); if (!b) return BUTTON_CLICKED; room.push(level(b)); }
       room.sort((x, y) => x - y);
       roomNoise = Math.max(room[2], 30);
     }
     let noise = roomNoise, before = [], frames = [], talking = false, quiet = 0, recorded = 0;
     while (true) {
       if (stopOnButton && !talking && anyEvent()) return BUTTON_CLICKED;
-      const data = await nextBlock();
+      const data = await nextBlock(stopOnButton && !talking);
       if (!data) return BUTTON_CLICKED;
       const lvl = level(data), startLevel = noise * SPEECH_START;
       S.voice = Math.min(lvl / (startLevel * 3), 1);
@@ -236,6 +249,7 @@ async function recordPhrase(stopOnButton = false, maxWait = null) {
       quiet = lvl < startLevel * 0.6 ? quiet + 0.1 : 0;
       if (quiet >= SILENCE_TO_STOP || recorded >= MAX_PHRASE_SECONDS) break;
     }
+    frames = frames.slice(0, frames.length - Math.max(0, Math.round(quiet * 10) - KEEP_AFTER));
     const all = new Int16Array(frames.length * BLOCK);
     frames.forEach((f, i) => all.set(f, i * BLOCK));
     return all;
@@ -245,8 +259,21 @@ async function recordPhrase(stopOnButton = false, maxWait = null) {
   }
 }
 
+function muLaw(samples) {                             // 16-bit sound -> 8-bit (telephone quality): half the size
+  const out = new Uint8Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    let s = samples[i], sign = 0;
+    if (s < 0) { s = -s; sign = 0x80; }
+    s = Math.min(s, 32635) + 132;
+    let exponent = 7;
+    for (let mask = 0x4000; (s & mask) === 0 && exponent > 0; mask >>= 1) exponent--;
+    out[i] = ~(sign | (exponent << 4) | ((s >> (exponent + 3)) & 0x0f)) & 0xff;
+  }
+  return out;
+}
+
 function toBase64(samples) {
-  const bytes = new Uint8Array(samples.buffer);
+  const bytes = samples instanceof Uint8Array ? samples : new Uint8Array(samples.buffer);
   let text = '';
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(text);
@@ -268,7 +295,7 @@ function speak(text) {
       return;
     }
     const u = new SpeechSynthesisUtterance(spoken);
-    u.lang = 'en-US'; u.rate = 1.0;
+    u.lang = 'en-US'; u.rate = 1.1;                    // a little quicker, like the full show's voice
     u.onend = end; u.onerror = end;
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
@@ -364,11 +391,14 @@ function offlineAnswer(said) {
            reply: `I can't reach YouTube search right now, so here is ${song.song} by ${song.artist}.` };
 }
 
-async function answerFeeling(said, khmer = '') {
+async function answerFeeling(said, khmer = '', ready = null) {
   show('Hmm, let me think...', 'thinking');
-  let found;
-  try { found = await brain('answer', { said, khmer }); memory = found.memory; }
-  catch (error) { console.warn('brain', error); found = offlineAnswer(said); }
+  let found = ready;                                    // usually the server already answered with the hearing
+  if (!found) {
+    try { found = await brain('answer', { said, khmer }); memory = found.memory; }
+    catch (error) { console.warn('brain', error); found = offlineAnswer(said); }
+  }
+  if (found.found && musicReady) musicPlayer.cueVideoById({ videoId: found.video_id });   // loads while the robot talks
   setMood(found.mood);
   await speak(found.reply);
   if (!found.found) return false;
@@ -431,10 +461,10 @@ async function handsFree() {
       showYou(text, false);
       show('Hmm, let me think...', 'thinking');
       let typed;
-      try { typed = await brain('typed', { text }); } catch (error) { typed = { kind: 'answer', said: text }; }
+      try { typed = await brain('typed', { text }); memory = typed.memory; } catch (error) { typed = { kind: 'answer', said: text }; }
       if (typed.kind === 'stop') { if (S.current) await speak('Okay, I paused the music.'); continue; }
       if (typed.kind === 'wake') { await speak('Yes? How are you feeling?'); continue; }
-      musicPlaying = await answerFeeling(typed.said || text, '');
+      musicPlaying = await answerFeeling(typed.said || text, '', typed.answer);
       continue;
     }
     if (musicPlaying) show('Enjoy the song! Say "Hey robot" or "next song", or click Stop to talk.', 'playing');
@@ -446,8 +476,10 @@ async function handsFree() {
     if (!musicPlaying) show('Hmm, let me think...', 'thinking');
     let heard;
     try {
-      heard = await brain('hear', { audio: toBase64(raw), music_playing: musicPlaying, resume_if_quiet: resumeIfQuiet,
+      heard = await brain('hear', { audio_ulaw: toBase64(muLaw(raw)), seconds: raw.length / RATE,
+                                    music_playing: musicPlaying, resume_if_quiet: resumeIfQuiet,
                                     lyrics, video_id: S.current ? S.current.id : '' });
+      memory = heard.memory;
     } catch (error) {
       console.warn('brain', error);
       waitingText = "I can't reach my brain on the internet. Type how you feel at the bottom.";
@@ -479,7 +511,7 @@ async function handsFree() {
       resumeIfQuiet = wasPlaying;                         // nothing useful next -> the song continues
       continue;
     }
-    musicPlaying = await answerFeeling(heard.said, heard.khmer || '');
+    musicPlaying = await answerFeeling(heard.said, heard.khmer || '', heard.answer);
   } catch (error) { console.warn('robot', error); await sleep(1000); } }
 }
 
@@ -606,13 +638,22 @@ $('guide').addEventListener('click', closeHelp);
 document.querySelector('#home .shade').addEventListener('click', closeHelp);
 function closeHelp() { $('home').classList.remove('helping'); $('guide').classList.add('closed'); }
 
+function fullScreen() {
+  const page = document.documentElement;
+  const go = page.requestFullscreen || page.webkitRequestFullscreen;
+  if (go && !(document.fullscreenElement || document.webkitFullscreenElement)) {
+    try { const p = go.call(page, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  }
+}
+
 $('startbtn').addEventListener('click', async () => {
+  fullScreen();                                             // the whole screen (Esc to leave)
   S.screen = 'show';
   Object.assign(EV, { button: null, song: null, typed: null, home: false });
   setMood('calm');
   startCamera();
   const mic = startMic();                                   // asks for the microphone (needs this click)
-  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  warmUp();
   await sleep(900);                                         // the home screen fades away first
   await mic;
   if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();

@@ -84,6 +84,24 @@ def _ensure_flac():
     os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
 
 
+def _mu_law_table():
+    table = []
+    for byte in range(256):
+        u = ~byte & 0xFF
+        sign, exponent, mantissa = u & 0x80, (u >> 4) & 0x07, u & 0x0F
+        sample = (((mantissa << 3) + 132) << exponent) - 132
+        table.append(-sample if sign else sample)
+    return table
+
+
+MU_LAW = _mu_law_table()
+
+
+def from_mu_law(data):
+    """The browser sends 8-bit (telephone) sound to be quick -> back to 16-bit for Google."""
+    return array("h", (MU_LAW[b] for b in data)).tobytes()
+
+
 def _louder(raw):
     """Make a quiet recording louder (same as turning up the mic) - helps recognition."""
     samples = array("h")
@@ -364,10 +382,78 @@ YDL = {"quiet": True, "no_warnings": True, "skip_download": True, "extract_flat"
        "socket_timeout": 8}
 
 
+def _seconds(text):
+    try:
+        parts = [int(p) for p in (text or "").split(":")]
+    except ValueError:
+        return 0
+    total = 0
+    for part in parts:
+        total = total * 60 + part
+    return total
+
+
+def quick_search(query):
+    """Ask YouTube's own search directly (about 4x quicker than yt-dlp). [] if it did not work."""
+    body = json.dumps({"context": {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00",
+                                              "hl": "en", "gl": "US"}},
+                       "query": query, "params": "EgIQAQ%3D%3D"}).encode()      # videos only
+    request = urllib.request.Request("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", data=body,
+                                     headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(request, timeout=6) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    found = []
+
+    def walk(node):
+        if len(found) >= 5:
+            return
+        if isinstance(node, dict):
+            video = node.get("videoRenderer")
+            if isinstance(video, dict) and video.get("videoId"):
+                runs = (video.get("title") or {}).get("runs") or [{}]
+                found.append({"id": video["videoId"], "title": "".join(r.get("text", "") for r in runs),
+                              "duration": _seconds((video.get("lengthText") or {}).get("simpleText"))})
+                return
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(data)
+    return found
+
+
+def quick_mix(video_id):
+    """YouTube's 'Mix' for a song, asked directly (quicker than yt-dlp). [] if it did not work."""
+    body = json.dumps({"context": {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00",
+                                              "hl": "en", "gl": "US"}},
+                       "videoId": video_id, "playlistId": "RD" + video_id}).encode()
+    request = urllib.request.Request("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", data=body,
+                                     headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(request, timeout=6) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    playlist = (((data.get("contents") or {}).get("twoColumnWatchNextResults") or {})
+                .get("playlist") or {}).get("playlist") or {}
+    found = []
+    for item in playlist.get("contents") or []:
+        video = item.get("playlistPanelVideoRenderer") or {}
+        if video.get("videoId"):
+            title = (video.get("title") or {}).get("simpleText") or                 "".join(r.get("text", "") for r in (video.get("title") or {}).get("runs") or [])
+            found.append({"id": video["videoId"], "title": title,
+                          "duration": _seconds((video.get("lengthText") or {}).get("simpleText"))})
+    return found[:25]
+
+
 def find_on_youtube(query):
-    with yt_dlp.YoutubeDL({**YDL, "noplaylist": True}) as youtube:
-        result = youtube.extract_info(f"ytsearch5:{query}", download=False)
-    entries = [e for e in (result.get("entries") or []) if e.get("id")]
+    try:
+        entries = quick_search(query)
+    except Exception as error:
+        print("quick search failed:", error)
+        entries = []
+    if not entries:                                     # the slower, very reliable way
+        with yt_dlp.YoutubeDL({**YDL, "noplaylist": True}) as youtube:
+            result = youtube.extract_info(f"ytsearch5:{query}", download=False)
+        entries = [e for e in (result.get("entries") or []) if e.get("id")]
     if not entries:
         return None, None
     fresh = [e for e in entries if e["id"] not in played_videos]
@@ -409,10 +495,17 @@ def same_song(title_a, title_b):
 
 def find_related(video_id):
     """A song RELATED to the one that just played: YouTube's own 'Mix' for it."""
-    with yt_dlp.YoutubeDL({**YDL, "playlistend": 25}) as youtube:
-        result = youtube.extract_info(f"https://www.youtube.com/watch?v={video_id}&list=RD{video_id}",
-                                      download=False)
-    fresh = [e for e in (result.get("entries") or [])
+    try:
+        entries = quick_mix(video_id)
+    except Exception as error:
+        print("quick mix failed:", error)
+        entries = []
+    if not entries:                                     # the slower, very reliable way
+        with yt_dlp.YoutubeDL({**YDL, "playlistend": 25}) as youtube:
+            result = youtube.extract_info(f"https://www.youtube.com/watch?v={video_id}&list=RD{video_id}",
+                                          download=False)
+        entries = result.get("entries") or []
+    fresh = [e for e in entries
              if e.get("id") and e["id"] != video_id and e["id"] not in played_videos
              and title_key(e.get("title")) not in played_song_keys and is_one_song(e)
              and not any(same_song(e.get("title"), p) for p in played_titles)]
@@ -713,14 +806,17 @@ def youtube_details(video_id):
 # ---------------------------------------------------------------------------
 def act_hear(body):
     """A recorded sentence -> what to do (the decisions of hands_free() in the full project)."""
-    raw = base64.b64decode(body.get("audio") or "")
+    if body.get("audio_ulaw"):
+        raw = from_mu_law(base64.b64decode(body["audio_ulaw"]))
+    else:
+        raw = base64.b64decode(body.get("audio") or "")
     music_playing, resume_if_quiet = bool(body.get("music_playing")), bool(body.get("resume_if_quiet"))
     remember_lyrics(body.get("video_id", ""), body.get("lyrics", ""))
     said, khmer = transcribe(raw, strict=music_playing)
     if resume_if_quiet and (not said or not looks_like_request(said)):
         return {"kind": "resume", "said": said}
     if not said:
-        seconds = len(raw) / (2 * SAMPLE_RATE) - SILENCE_TO_STOP - KEEP_BEFORE_SECONDS
+        seconds = float(body.get("seconds") or len(raw) / (2 * SAMPLE_RATE)) - 0.3 - KEEP_BEFORE_SECONDS
         return {"kind": "nothing", "unclear": (not music_playing and seconds >= 0.8)}
     if music_playing:
         request = command_during_music(said)
@@ -814,7 +910,20 @@ def act_analyze(body):
     return {"lyrics": lyrics, "mood": None}
 
 
-ACTIONS = {"hear": act_hear, "typed": act_typed, "answer": act_answer, "ended": act_ended, "analyze": act_analyze}
+def with_answer(action):
+    """Hearing + answering in ONE trip to the server (much quicker than asking twice)."""
+    def both(body):
+        result = action(body)
+        if result.get("kind") == "answer":
+            try:
+                result["answer"] = act_answer({"said": result.get("said", ""), "khmer": result.get("khmer", "")})
+            except Exception as error:                       # the browser then asks again by itself
+                print("answer failed:", error)
+        return result
+    return both
+
+
+ACTIONS = {"hear": with_answer(act_hear), "typed": with_answer(act_typed), "answer": act_answer, "ended": act_ended, "analyze": act_analyze}
 
 
 def run(body):
