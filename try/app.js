@@ -125,6 +125,9 @@ function render() {
   $('stoptext').textContent = song && S.paused ? 'Resume song' : 'Stop song & talk';
   $('home').classList.toggle('gone', S.screen !== 'home');
   stage.classList.toggle('athome', S.screen === 'home');
+  const homeVideo = $('homevideo');                          // the start-screen video only plays while you see it
+  if (S.screen === 'home') { if (homeVideo.paused) homeVideo.play().catch(() => {}); }
+  else setTimeout(() => { if (S.screen !== 'home') homeVideo.pause(); }, 1000);
   renderRobot();
 }
 
@@ -434,7 +437,8 @@ window.onYouTubeIframeAPIReady = () => {
     events: {
       onReady: (e) => { e.target.mute(); e.target.playVideo(); },
       onStateChange: (e) => {
-        if (e.data === YT.PlayerState.PLAYING) $('bg').classList.remove('fading');
+        // wait a moment after it starts: YouTube shows its own play/pause sign for a second, the blur hides it
+        if (e.data === YT.PlayerState.PLAYING) setTimeout(() => $('bg').classList.remove('fading'), 1500);
         if (e.data === YT.PlayerState.ENDED) { e.target.seekTo(30); e.target.playVideo(); }
       },
       onError: () => { bgMood = ''; setBackground(S.mood, true); }
@@ -779,15 +783,6 @@ $('homebtn').addEventListener('click', () => {
   Object.assign(S, { screen: 'home', current: null, paused: false, mood: 'calm', status: 'ready', say: 'Hi! Tell me how you feel.' });
   showYou('', false);
   render();
-});
-
-// the home screen comes in piece by piece: robot, the name letter by letter, then the text and buttons
-const title = document.querySelector('#home h1');
-title.innerHTML = [...title.textContent].map((c, i) => `<span aria-hidden="true" style="--d:${450 + i * 65}">${c}</span>`).join('');
-['#home .tagline', '#home .buttons', '#homenote', '#homefoot'].forEach((sel, i) => {
-  const el = document.querySelector(sel);
-  el.classList.add('rise');
-  el.style.setProperty('--d', 1050 + i * 160);
 });
 
 applySettings();
