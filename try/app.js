@@ -125,9 +125,7 @@ function render() {
   $('stoptext').textContent = song && S.paused ? 'Resume song' : 'Stop song & talk';
   $('home').classList.toggle('gone', S.screen !== 'home');
   stage.classList.toggle('athome', S.screen === 'home');
-  const homeVideo = $('homevideo');                          // the start-screen video only plays while you see it
-  if (S.screen === 'home') { if (homeVideo.paused) homeVideo.play().catch(() => {}); }
-  else setTimeout(() => { if (S.screen !== 'home') homeVideo.pause(); }, 1000);
+  document.documentElement.classList.toggle('athome', S.screen === 'home');
   renderRobot();
 }
 
@@ -412,7 +410,7 @@ function speak(text) {
 }
 
 // ---------------------------------------------------------------- 8. MUSIC + BACKGROUND (YouTube)
-let musicPlayer = null, bgPlayer = null, musicReady = false, bgMood = '';
+let musicPlayer = null, bgPlayer = null, musicReady = false, bgMood = '', bgShowTimer = null;
 const VOLUME = { low: 35, medium: 65, high: 100 };
 window.onYouTubeIframeAPIReady = () => {
   musicPlayer = new YT.Player('musicplayer', {
@@ -435,11 +433,15 @@ window.onYouTubeIframeAPIReady = () => {
     playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, playsinline: 1, start: 30,   // 30 s in: skips intros
                   disablekb: 1, fs: 0, iv_load_policy: 3, modestbranding: 1, origin: location.origin },
     events: {
-      onReady: (e) => { e.target.mute(); e.target.playVideo(); },
+      onReady: (e) => { e.target.mute(); setTimeout(() => { if (e.target.getPlayerState() !== YT.PlayerState.PLAYING) e.target.playVideo(); }, 1500); },
       onStateChange: (e) => {
-        // wait a moment after it starts: YouTube shows its own play/pause sign for a second, the blur hides it
-        if (e.data === YT.PlayerState.PLAYING) setTimeout(() => $('bg').classList.remove('fading'), 1500);
+        // the landscape is shown only while it really plays: when YouTube pauses or loads, it is hidden,
+        // so YouTube's own play/pause sign is never seen (it appears for a moment after starting, too)
+        clearTimeout(bgShowTimer);
+        if (e.data === YT.PlayerState.PLAYING) bgShowTimer = setTimeout(() => $('bg').classList.remove('fading'), 1800);
+        else $('bg').classList.add('fading');
         if (e.data === YT.PlayerState.ENDED) { e.target.seekTo(30); e.target.playVideo(); }
+        if (e.data === YT.PlayerState.PAUSED) setTimeout(() => e.target.playVideo(), 500);
       },
       onError: () => { bgMood = ''; setBackground(S.mood, true); }
     }

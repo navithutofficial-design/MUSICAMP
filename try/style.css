@@ -164,10 +164,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-off
 #home { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
         transition: opacity 900ms ease, visibility 0s linear 900ms; }
 #home.gone { opacity: 0; visibility: hidden; }
-#homevideo { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover;
-             background: #05081A url(../media/lake-poster.jpg) center / cover; animation: slowzoom 40s ease-in-out infinite alternate; }
-@keyframes slowzoom { from { transform: scale(1.02); } to { transform: scale(1.1); } }
-#stage.athome #bg { opacity: 0 !important; }        /* the YouTube landscape waits behind until START */
 #home .homeshade { position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: radial-gradient(ellipse 70% 60% at 50% 48%, rgba(4, 6, 18, 0.62), rgba(4, 6, 18, 0.28) 70%),
               linear-gradient(180deg, rgba(4, 6, 18, 0.35), rgba(4, 6, 18, 0) 30%, rgba(4, 6, 18, 0) 65%, rgba(4, 6, 18, 0.8)); }
@@ -219,4 +215,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-off
 #guide .close { margin-top: 6px; text-align: center; font-size: 13px; color: #8F9AC6; }
 @media (max-width: 640px) { #homefoot .sep { display: none; } #homefoot { flex-direction: column; gap: 8px; } }
 #grade { transition: box-shadow 1s ease, opacity 900ms ease; }
-#stage.athome #grade { opacity: 0; }
+#stage.athome #grade { opacity: 0.45; }
+/* the moon-lake photo shows while the moving video loads (or while YouTube pauses) */
+html.athome body { background: #05081A url(https://i.ytimg.com/vi/sBX1BK2hxWQ/maxres2.jpg) center / cover no-repeat; }

@@ -17,13 +17,18 @@
          display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); height: 100dvh; overflow: hidden; }
   a { color: inherit; text-decoration: none; }
 
-  /* background: a real 4K time-lapse of a lake under the stars (media/lake-4k.mp4, Mixkit free licence), looping.
+  /* background: the moon-lake photo first, then the moving moon-lake video (YouTube, muted) fades in over it.
+     The video is hidden whenever YouTube pauses or loads, so its play/pause sign never shows.
      Bright on the welcome screen, dark behind every other page. It follows the mouse a little (--mx / --my). */
   #bg { position: fixed; inset: -24px; z-index: -2; overflow: hidden; background: #0B1220;
         transform: translate3d(calc(var(--mx, 0) * -14px), calc(var(--my, 0) * -10px), 0); transition: transform 1.2s cubic-bezier(.2, .7, .2, 1); }
-  #lake { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #0B1220 url(media/lake-poster.jpg) center / cover;
-          animation: slowzoom 40s ease-in-out infinite alternate; }
+  #photo { position: absolute; inset: 0; background: url(https://i.ytimg.com/vi/sBX1BK2hxWQ/maxres2.jpg) center / cover;
+           animation: slowzoom 40s ease-in-out infinite alternate; }
   @keyframes slowzoom { from { transform: scale(1.02); } to { transform: scale(1.1); } }
+  #video { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; }
+  #video.on { opacity: 1; transition-duration: 2.2s; }
+  #video iframe { position: absolute; left: 50%; top: 50%; border: 0; pointer-events: none;
+                  width: calc(max(100vw, 177.78vh) * 1.32); height: calc(max(56.25vw, 100vh) * 1.32); transform: translate(-50%, -50%); }
   #shade { position: fixed; inset: 0; z-index: -1; background: rgba(7, 9, 13, 0.9); transition: background 800ms ease; }
   body.home #shade { background: linear-gradient(90deg, rgba(7, 9, 13, 0.86) 0%, rgba(7, 9, 13, 0.55) 48%, rgba(7, 9, 13, 0.12) 100%); }
 
@@ -130,10 +135,7 @@
 </style>
 </head>
 <body class="home">
-<div id="bg"><video id="lake" autoplay muted loop playsinline preload="auto" poster="media/lake-poster.jpg" aria-hidden="true"></video></div>
-<script>  // the sharp 4K file on big / sharp screens, the lighter 1080p file on phones and small laptops (4K from 1600 px wide)
-  document.getElementById('lake').src = screen.width * (devicePixelRatio || 1) >= 1600 ? 'media/lake-4k.mp4' : 'media/lake-1080.mp4';
-</script><div id="shade"></div>
+<div id="bg"><div id="photo"></div><div id="video"><div id="ytbg"></div></div></div><div id="shade"></div>
 
 <header>
   <a class="logo" href="#"><img src="favicon.svg" alt="">Musicamp</a>
@@ -256,6 +258,35 @@
     bg.setProperty('--mx', (e.clientX / innerWidth - 0.5).toFixed(3));
     bg.setProperty('--my', (e.clientY / innerHeight - 0.5).toFixed(3));
   });
+
+  // 5. the moon lake moves: the moving moon-lake video from YouTube (muted).
+  //    It is shown only while it really plays: when YouTube pauses, loads or loops, the photo shows instead,
+  //    so YouTube's own play/pause sign is never seen.
+  const LAKE = 'sBX1BK2hxWQ', START = 40;
+  const video = document.getElementById('video');
+  let showTimer = null;
+  window.onYouTubeIframeAPIReady = () => {
+    new YT.Player('ytbg', {
+      videoId: LAKE, width: 1920, height: 1080,
+      playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, playsinline: 1, start: START, disablekb: 1, fs: 0,
+                    iv_load_policy: 3, modestbranding: 1, origin: location.origin },
+      events: {
+        onReady: (e) => { e.target.mute(); setTimeout(() => { if (e.target.getPlayerState() !== YT.PlayerState.PLAYING) e.target.playVideo(); }, 1500); },
+        onStateChange: (e) => {
+          clearTimeout(showTimer);
+          if (e.data === YT.PlayerState.PLAYING) showTimer = setTimeout(() => video.classList.add('on'), 1800);
+          else video.classList.remove('on');
+          if (e.data === YT.PlayerState.ENDED) { e.target.seekTo(START); e.target.playVideo(); }
+          if (e.data === YT.PlayerState.PAUSED) setTimeout(() => e.target.playVideo(), 500);
+        }
+      }
+    });
+  };
+  if (!navigator.connection?.saveData) {
+    const api = document.createElement('script');
+    api.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(api);
+  }
 
 </script>
 </body></html>

@@ -94,11 +94,6 @@
 
 <!-- HOME SCREEN: sized to the window (not to the 1280 x 720 stage), the moving landscape shows behind it -->
 <div id="home">
-  <!-- a real 4K time-lapse: a lake under the stars (a plain video file: no YouTube buttons ever show on it) -->
-  <video id="homevideo" autoplay muted loop playsinline preload="auto" poster="../media/lake-poster.jpg" aria-hidden="true"></video>
-  <script>
-    document.getElementById('homevideo').src = screen.width * (devicePixelRatio || 1) >= 1600 ? '../media/lake-4k.mp4' : '../media/lake-1080.mp4';
-  </script>
   <div class="homeshade"></div>
   <div class="center">
     <svg class="face" viewBox="0 0 16 16" aria-hidden="true">
