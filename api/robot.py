@@ -813,6 +813,9 @@ def act_hear(body):
     music_playing, resume_if_quiet = bool(body.get("music_playing")), bool(body.get("resume_if_quiet"))
     remember_lyrics(body.get("video_id", ""), body.get("lyrics", ""))
     said, khmer = transcribe(raw, strict=music_playing)
+    hint = re.sub(r"\s+", " ", str(body.get("hint") or "")).strip()[:200]
+    if not said and hint and not music_playing:          # Chrome/Edge heard words live while you talked: use them
+        said = hint
     if resume_if_quiet and (not said or not looks_like_request(said)):
         return {"kind": "resume", "said": said}
     if not said:

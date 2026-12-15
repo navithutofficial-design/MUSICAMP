@@ -17,9 +17,18 @@
          display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); height: 100dvh; overflow: hidden; }
   a { color: inherit; text-decoration: none; }
 
-  /* background photo: bright on the welcome screen, dark behind every other page */
-  #bg { position: fixed; inset: 0; z-index: -2; background: #0B1220 url(https://i.ytimg.com/vi/sBX1BK2hxWQ/maxres2.jpg) center / cover; }
-  #shade { position: fixed; inset: 0; z-index: -1; background: rgba(7, 9, 13, 0.9); transition: background 600ms ease; }
+  /* background: a still photo first, then the real moving 4K landscape video fades in over it.
+     Bright on the welcome screen, dark behind every other page. It follows the mouse a little (--mx / --my). */
+  #bg { position: fixed; inset: -24px; z-index: -2; overflow: hidden; background: #0B1220;
+        transform: translate3d(calc(var(--mx, 0) * -14px), calc(var(--my, 0) * -10px), 0); transition: transform 1.2s cubic-bezier(.2, .7, .2, 1); }
+  #photo { position: absolute; inset: 0; background: url(https://i.ytimg.com/vi/sBX1BK2hxWQ/maxres2.jpg) center / cover;
+           animation: slowzoom 40s ease-in-out infinite alternate; }
+  @keyframes slowzoom { from { transform: scale(1.02); } to { transform: scale(1.12) translateX(-1.5%); } }
+  #video { position: absolute; inset: 0; opacity: 0; transition: opacity 2.2s ease; }
+  #video.on { opacity: 1; }
+  #video iframe { position: absolute; left: 50%; top: 50%; border: 0; pointer-events: none;
+                  width: calc(max(100vw, 177.78vh) * 1.32); height: calc(max(56.25vw, 100vh) * 1.32); transform: translate(-50%, -50%); }
+  #shade { position: fixed; inset: 0; z-index: -1; background: rgba(7, 9, 13, 0.9); transition: background 800ms ease; }
   body.home #shade { background: linear-gradient(90deg, rgba(7, 9, 13, 0.86) 0%, rgba(7, 9, 13, 0.55) 48%, rgba(7, 9, 13, 0.12) 100%); }
 
   /* top bar */
@@ -27,13 +36,20 @@
   .logo { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: 0.02em; }
   .logo img { width: 24px; height: 24px; }
   nav { display: flex; gap: 30px; margin-left: auto; }
-  nav a { font-size: 15px; color: var(--muted); padding: 6px 0; white-space: nowrap; border-bottom: 1px solid transparent; transition: color 150ms; }
+  nav a { position: relative; font-size: 15px; color: var(--muted); padding: 6px 0; white-space: nowrap; transition: color 150ms; }
+  nav a::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--ink);
+                 transform: scaleX(0); transform-origin: left; transition: transform 350ms cubic-bezier(.2, .7, .2, 1); }
   nav a:hover { color: var(--ink); }
-  nav a.on { color: var(--ink); border-bottom-color: var(--ink); }
+  nav a:hover::after { transform: scaleX(0.5); }
+  nav a.on { color: var(--ink); }
+  nav a.on::after { transform: scaleX(1); }
   .btn { display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 22px;
-         border-radius: 8px; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background 150ms, border-color 150ms; }
-  .btn.solid { background: var(--ink); color: #0A0B0F; }
-  .btn.solid:hover { background: #FFFFFF; }
+         border-radius: 8px; font-size: 15px; font-weight: 500; white-space: nowrap;
+         transition: background 150ms, border-color 150ms, transform 250ms cubic-bezier(.2, .7, .2, 1); }
+  .btn.solid { background: var(--ink); color: #0A0B0F; gap: 10px; }
+  .btn.solid:hover { background: #FFFFFF; transform: translateY(-2px); }
+  .btn .arrow { transition: transform 250ms cubic-bezier(.2, .7, .2, 1); }
+  .btn:hover .arrow { transform: translateX(4px); }
   .btn.line { border: 1px solid rgba(242, 243, 245, 0.4); }
   .btn.line:hover { border-color: var(--ink); background: rgba(242, 243, 245, 0.06); }
   header .btn { height: 38px; padding: 0 18px; font-size: 14px; }
@@ -41,8 +57,10 @@
   /* pages: only one is shown at a time */
   main { position: relative; overflow-y: auto; }
   .view { display: none; min-height: 100%; padding: 32px 48px 40px; max-width: 1240px; margin: 0 auto; }
-  .view.on { display: flex; flex-direction: column; justify-content: center; animation: in 450ms ease both; }
-  @keyframes in { from { opacity: 0; } to { opacity: 1; } }
+  .view.on { display: flex; flex-direction: column; justify-content: center; }
+  /* every page comes in piece by piece: each part rises and fades in a little after the one before */
+  .view.on > *, .view.on .rise { animation: rise 800ms cubic-bezier(.2, .7, .2, 1) backwards; animation-delay: calc(var(--d, 0) * 1ms); }
+  @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
   .kicker { font-size: 13px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin: 0 0 14px; }
   h1, h2 { font-weight: 600; letter-spacing: -0.025em; margin: 0; }
   h2 { font-size: 40px; line-height: 1.15; }
@@ -50,14 +68,21 @@
 
   /* welcome */
   #home { justify-content: flex-end; padding-bottom: 9vh; margin: 0; max-width: none; }
-  #home h1 { font-size: clamp(48px, 7.5vw, 104px); line-height: 1; letter-spacing: 0.06em; font-weight: 600; }
+  #home h1 { font-size: clamp(48px, 7.5vw, 104px); line-height: 1; letter-spacing: 0.06em; font-weight: 600; animation: none !important; }
+  #home h1 span { display: inline-block; animation: letter 1s cubic-bezier(.2, .7, .2, 1) backwards; animation-delay: calc(var(--d) * 1ms); }
+  @keyframes letter { from { opacity: 0; transform: translateY(0.45em); filter: blur(8px); } to { opacity: 1; transform: none; filter: blur(0); } }
+  /* a thin sound wave under the name that keeps moving */
+  #wave { display: block; width: min(420px, 70vw); height: 34px; margin-top: 18px; opacity: 0.75; }
   #home p { color: rgba(242, 243, 245, 0.78); font-size: 19px; max-width: 520px; margin: 22px 0 34px; }
   #home .ctas { display: flex; gap: 12px; flex-wrap: wrap; }
   #home .small { margin-top: 22px; font-size: 14px; color: var(--faint); }
 
   /* how it works */
   .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px; }
-  .steps div { border-top: 1px solid var(--line); padding-top: 22px; }
+  .steps div { position: relative; padding-top: 22px; }
+  .steps div::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--line);
+                       transform-origin: left; animation: draw 900ms cubic-bezier(.2, .7, .2, 1) both; animation-delay: inherit; }
+  @keyframes draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   .steps .n { font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; }
   .steps h3 { font-size: 20px; font-weight: 600; margin: 10px 0 8px; }
   .steps p { margin: 0; color: var(--muted); font-size: 15px; }
@@ -65,7 +90,9 @@
 
   /* moods */
   .moods { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
-  .mood { position: relative; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: #111 center / cover; }
+  .mood { position: relative; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: #111 center / auto 100% no-repeat;
+          transition: background-size 1.2s cubic-bezier(.2, .7, .2, 1), transform 400ms cubic-bezier(.2, .7, .2, 1); }
+  .mood:hover { background-size: auto 112%; transform: translateY(-4px); }
   .mood::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(5, 6, 9, 0.85)); }
   .mood span { position: absolute; left: 14px; right: 14px; bottom: 11px; z-index: 1; line-height: 1.35; }
   .mood b { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
@@ -98,6 +125,16 @@
 
   footer { display: flex; justify-content: space-between; gap: 20px; padding: 18px 48px; font-size: 13px; color: var(--faint); }
 
+  /* the page arrives: the top bar slides down, the footer fades in */
+  header { animation: down 900ms cubic-bezier(.2, .7, .2, 1) both 150ms; }
+  @keyframes down { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+  footer { animation: rise 900ms ease both 1400ms; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    #bg { transform: none; }
+  }
+
   @media (max-width: 960px) {
     body { height: auto; min-height: 100dvh; overflow: auto; }
     header { flex-wrap: wrap; height: auto; padding: 16px 22px 0; gap: 14px; }
@@ -118,7 +155,7 @@
 </style>
 </head>
 <body class="home">
-<div id="bg"></div><div id="shade"></div>
+<div id="bg"><div id="photo"></div><div id="video"><div id="ytbg"></div></div></div><div id="shade"></div>
 
 <header>
   <a class="logo" href="#"><img src="favicon.svg" alt="">Musicamp</a>
@@ -134,10 +171,14 @@
 <main>
   <!-- WELCOME (the only thing people see first) -->
   <section class="view on" id="home">
-    <h1>MUSICAMP</h1>
+    <h1 aria-label="MUSICAMP">MUSICAMP</h1>
+    <svg id="wave" viewBox="0 0 420 34" preserveAspectRatio="none" aria-hidden="true">
+      <path id="wave1" fill="none" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="1.6" stroke-linecap="round"/>
+      <path id="wave2" fill="none" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="1.2" stroke-linecap="round"/>
+    </svg>
     <p>Musicamp is a talking music robot. It listens to your mood, picks a song for it, and turns the screen into a landscape that matches.</p>
     <div class="ctas">
-      <a class="btn solid" href="try/">Try Musicamp</a>
+      <a class="btn solid" href="try/">Try Musicamp <span class="arrow">&rarr;</span></a>
     </div>
     <div class="small">Works best on a computer with a microphone &middot; English and Khmer</div>
   </section>
@@ -230,7 +271,71 @@
     scrollTo(0, 0);
   }
   addEventListener('hashchange', show);
+
+  // ---- movement ----
+  // 1. the name comes in letter by letter
+  const title = document.querySelector('#home h1');
+  title.innerHTML = [...title.textContent].map((c, i) => `<span aria-hidden="true" style="--d:${300 + i * 70}">${c}</span>`).join('');
+  // 2. on every page the parts come in one after another
+  views.forEach((view) => {
+    [...view.children].forEach((part, i) => { if (!part.style.getPropertyValue('--d')) part.style.setProperty('--d', 120 + i * 110); });
+    view.querySelectorAll('.steps > div, .moods > .mood, .story > div').forEach((item, i) => {
+      item.classList.add('rise'); item.style.setProperty('--d', 380 + i * 70);
+    });
+  });
+  const home = document.getElementById('home');
+  ['#wave', '#home p', '#home .ctas', '#home .small'].forEach((sel, i) => home.querySelector(sel).style.setProperty('--d', 900 + i * 150));
   show();
+
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // 3. a sound wave under the name that keeps moving (two soft lines, like the microphone hearing music)
+  const wave1 = document.getElementById('wave1'), wave2 = document.getElementById('wave2');
+  function drawWave(time) {
+    const t = time / 1000;
+    for (const [path, speed, height, shift] of [[wave1, 1.6, 11, 0], [wave2, 1.1, 7, 2]]) {
+      let d = '';
+      for (let x = 0; x <= 420; x += 6) {
+        const edge = Math.sin(Math.PI * x / 420);                       // quiet at both ends
+        const y = 17 + edge * height * (Math.sin(x / 26 - t * speed * 2 + shift) * 0.7 + Math.sin(x / 11 + t * speed * 3.1) * 0.3)
+                     * (0.65 + 0.35 * Math.sin(t * 0.9 + shift));
+        d += (x ? ' L' : 'M') + x + ' ' + y.toFixed(1);
+      }
+      path.setAttribute('d', d);
+    }
+    if (!still && document.body.classList.contains('home')) requestAnimationFrame(drawWave);
+  }
+  requestAnimationFrame(drawWave);
+  addEventListener('hashchange', () => { if (document.body.classList.contains('home')) requestAnimationFrame(drawWave); });
+
+  // 4. the background follows the mouse a little (depth)
+  if (!still) addEventListener('pointermove', (e) => {
+    const bg = document.getElementById('bg').style;
+    bg.setProperty('--mx', (e.clientX / innerWidth - 0.5).toFixed(3));
+    bg.setProperty('--my', (e.clientY / innerHeight - 0.5).toFixed(3));
+  });
+
+  // 5. the real landscape moves: a 4K night-lake video from YouTube (muted), faded in once it plays
+  const LAKE = 'sBX1BK2hxWQ', START = 40;
+  window.onYouTubeIframeAPIReady = () => {
+    new YT.Player('ytbg', {
+      videoId: LAKE, width: 1920, height: 1080,
+      playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, playsinline: 1, start: START, disablekb: 1, fs: 0,
+                    iv_load_policy: 3, modestbranding: 1, origin: location.origin },
+      events: {
+        onReady: (e) => { e.target.mute(); e.target.playVideo(); },
+        onStateChange: (e) => {
+          if (e.data === YT.PlayerState.PLAYING) setTimeout(() => document.getElementById('video').classList.add('on'), 900);
+          if (e.data === YT.PlayerState.ENDED) { e.target.seekTo(START); e.target.playVideo(); }
+        }
+      }
+    });
+  };
+  if (!still && !navigator.connection?.saveData) {
+    const api = document.createElement('script');
+    api.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(api);
+  }
 
 </script>
 </body></html>

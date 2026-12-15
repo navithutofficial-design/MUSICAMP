@@ -20,6 +20,7 @@ function fit() {
   stage.style.setProperty('--py', py + 'px');
   stage.style.setProperty('--bgw', bgWidth + 'px');
   stage.style.setProperty('--bgh', bgWidth * 9 / 16 + 'px');
+  stage.style.setProperty('--bgs', scale);       // the video player is made as big as it really is on screen -> YouTube sends a sharper picture
 }
 addEventListener('resize', fit);
 addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });   // the page never scrolls
@@ -123,6 +124,7 @@ function render() {
   stop.classList.toggle('resume', !!song && S.paused);
   $('stoptext').textContent = song && S.paused ? 'Resume song' : 'Stop song & talk';
   $('home').classList.toggle('gone', S.screen !== 'home');
+  stage.classList.toggle('athome', S.screen === 'home');
   renderRobot();
 }
 
@@ -160,13 +162,45 @@ setInterval(() => { if (S.screen !== 'home' && Date.now() - lastAsk > 60000) war
 
 // ---------------------------------------------------------------- 6. EARS: record a sentence (like record_phrase in Python)
 const RATE = 16000, BLOCK = 1600;                    // 0.1 s pieces of sound, 16 000 numbers a second
-const SPEECH_START = 2.5, SILENCE_TO_STOP = 1.0, MAX_PHRASE_SECONDS = 12, KEEP_BEFORE = 5, RESUME_AFTER = 10;
+const SPEECH_START = 2.5, MAX_PHRASE_SECONDS = 12, KEEP_BEFORE = 5, RESUME_AFTER = 10;
+const SILENCE_TO_STOP = 0.8;                          // you stopped talking: 0.8 s of quiet...
+const SILENCE_AFTER_SHORT = 1.1;                      // ...but a little longer after only a word or two ("I feel... tired")
 const KEEP_AFTER = 3;                                 // send only 0.3 s of the quiet after you stop (smaller, faster)
+const MIN_VOICE = 3;                                  // less than 0.3 s of voice = a click or a cough: never sent
 const BUTTON_CLICKED = 'BUTTON', TIMED_OUT = 'TIMED_OUT';
-let micOn = false, recording = false, micQueue = [], roomNoise = null, partial = [], audioCtx = null, micStream = null;
+let micOn = false, recording = false, talkingNow = false, micQueue = [], roomNoise = null, audioCtx = null, micStream = null;
 let waiter = null;
 function wake() { if (waiter) { const w = waiter; waiter = null; w(); } }        // new sound or a click: go on at once
 function pushBlock(block) { micQueue.push(block); wake(); }
+
+// The computer's sound rate (44 100 or 48 000 a second) -> 16 000 a second, in 0.1 s pieces.
+// The same code runs inside the audio thread (AudioWorklet) or, in old browsers, on the page.
+function makeDownsampler(fromRate, rate, block, send) {
+  const step = fromRate / rate;
+  let position = 0, n = 0, out = new Int16Array(block);
+  return function (input) {
+    for (; position < input.length; position += step) {
+      const from = Math.floor(position), to = Math.min(input.length, Math.floor(position + step));
+      let sum = 0;
+      for (let i = from; i < to; i++) sum += input[i];
+      const v = (sum / Math.max(1, to - from)) * 32767;
+      out[n++] = v > 32767 ? 32767 : v < -32768 ? -32768 : Math.round(v);
+      if (n === block) { send(out); out = new Int16Array(block); n = 0; }
+    }
+    position -= input.length;
+  };
+}
+// An AudioWorklet listens on its own thread: it never misses sound, even while the page is busy drawing.
+const EARS_WORKLET = `${makeDownsampler.toString()}
+class MusicampEars extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const o = options.processorOptions;
+    this.down = makeDownsampler(sampleRate, o.rate, o.block, (b) => this.port.postMessage(b, [b.buffer]));
+  }
+  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.down(ch); return true; }
+}
+registerProcessor('musicamp-ears', MusicampEars);`;
 
 async function startMic() {
   if (micOn) return true;
@@ -180,24 +214,28 @@ async function startMic() {
       audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true, channelCount: 1 } });
     if (audioCtx.state === 'suspended') await audioCtx.resume();
     const source = audioCtx.createMediaStreamSource(micStream);
-    const node = audioCtx.createScriptProcessor(2048, 1, 1);
-    const step = audioCtx.sampleRate / RATE;
-    let position = 0;
-    node.onaudioprocess = (event) => {                // the computer's sound rate -> 16 000 a second
-      if (!recording) { partial = []; position = 0; return; }
-      const input = event.inputBuffer.getChannelData(0);
-      for (; position < input.length; position += step) {
-        const from = Math.floor(position), to = Math.min(input.length, Math.floor(position + step));
-        let sum = 0;
-        for (let i = from; i < to; i++) sum += input[i];
-        const v = (sum / Math.max(1, to - from)) * 32767;
-        partial.push(Math.max(-32768, Math.min(32767, Math.round(v))));
-        if (partial.length === BLOCK) { pushBlock(Int16Array.from(partial)); partial = []; }
-      }
-      position -= input.length;
-    };
-    source.connect(node);
-    node.connect(audioCtx.destination);
+    // two filters, like a studio microphone:
+    //   low cut 85 Hz   -> no hum, fans, traffic rumble or desk knocks (they are not a voice, but they sound "loud")
+    //   high cut 7.2 kHz -> no hiss that 16 000-a-second sound cannot hold (it would turn into noise)
+    const lowCut = audioCtx.createBiquadFilter(); lowCut.type = 'highpass'; lowCut.frequency.value = 85; lowCut.Q.value = 0.7;
+    const highCut = audioCtx.createBiquadFilter(); highCut.type = 'lowpass'; highCut.frequency.value = 7200; highCut.Q.value = 0.7;
+    source.connect(lowCut); lowCut.connect(highCut);
+    const onBlock = (block) => { if (recording) pushBlock(block); };
+    let ears;
+    try {
+      const url = URL.createObjectURL(new Blob([EARS_WORKLET], { type: 'text/javascript' }));
+      await audioCtx.audioWorklet.addModule(url);
+      ears = new AudioWorkletNode(audioCtx, 'musicamp-ears', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+                                                               processorOptions: { rate: RATE, block: BLOCK } });
+      ears.port.onmessage = (event) => onBlock(event.data);
+    } catch (error) {                                   // older browsers: the same work on the page
+      console.warn('audio worklet', error);
+      ears = audioCtx.createScriptProcessor(2048, 1, 1);
+      const down = makeDownsampler(audioCtx.sampleRate, RATE, BLOCK, onBlock);
+      ears.onaudioprocess = (event) => down(event.inputBuffer.getChannelData(0));
+    }
+    const silent = audioCtx.createGain(); silent.gain.value = 0;   // keeps it running without playing your voice back
+    highCut.connect(ears); ears.connect(silent); silent.connect(audioCtx.destination);
     micOn = true;
   } catch (error) {
     console.warn('microphone', error);
@@ -224,6 +262,7 @@ async function nextBlock(stopOnEvents = false) {      // (a click / song end nev
 async function recordPhrase(stopOnButton = false, maxWait = null) {
   const started = performance.now();
   micQueue = []; recording = true;
+  const statusBefore = S.status;
   try {
     if (roomNoise === null) {                         // only the very first time: measure the room
       const room = [];
@@ -231,7 +270,7 @@ async function recordPhrase(stopOnButton = false, maxWait = null) {
       room.sort((x, y) => x - y);
       roomNoise = Math.max(room[2], 30);
     }
-    let noise = roomNoise, before = [], frames = [], talking = false, quiet = 0, recorded = 0;
+    let noise = roomNoise, before = [], frames = [], talking = false, quiet = 0, recorded = 0, voiced = 0;
     while (true) {
       if (stopOnButton && !talking && anyEvent()) return BUTTON_CLICKED;
       const data = await nextBlock(stopOnButton && !talking);
@@ -243,8 +282,10 @@ async function recordPhrase(stopOnButton = false, maxWait = null) {
         if (maxWait !== null && (performance.now() - started) / 1000 > maxWait) return TIMED_OUT;
         before = [...before, data].slice(-KEEP_BEFORE);     // keep your first word
         if (lvl > startLevel) {
-          talking = true;
+          talking = talkingNow = true;
           frames = [...before];
+          voiced = 1;
+          liveMark();                                  // the live words start from here
           if (!(S.current && !S.paused)) { S.status = 'hearing'; render(); }
         } else {                                       // follow the room: fast when quieter, slowly when louder
           const speed = lvl < noise ? 0.3 : 0.05;
@@ -255,17 +296,40 @@ async function recordPhrase(stopOnButton = false, maxWait = null) {
       }
       frames.push(data);
       recorded += 0.1;
+      if (lvl > startLevel) voiced++;
       quiet = lvl < startLevel * 0.6 ? quiet + 0.1 : 0;
-      if (quiet >= SILENCE_TO_STOP || recorded >= MAX_PHRASE_SECONDS) break;
+      const needQuiet = voiced < 10 ? SILENCE_AFTER_SHORT : SILENCE_TO_STOP;
+      if (quiet >= needQuiet - 0.01 || recorded >= MAX_PHRASE_SECONDS) {
+        if (voiced >= MIN_VOICE) break;
+        // only a click, a knock or a cough: not worth a trip to the server - keep listening
+        talking = talkingNow = false; frames = []; before = []; quiet = 0; recorded = 0; voiced = 0;
+        if (S.status === 'hearing') { S.status = statusBefore; render(); }
+        if ($('you').classList.contains('live')) showYou('', false);
+      }
     }
     frames = frames.slice(0, frames.length - Math.max(0, Math.round(quiet * 10) - KEEP_AFTER));
     const all = new Int16Array(frames.length * BLOCK);
     frames.forEach((f, i) => all.set(f, i * BLOCK));
     return all;
   } finally {
-    recording = false;
+    recording = talkingNow = false;
     S.voice = 0;
   }
+}
+
+// Make a quiet voice as loud as a normal one BEFORE it is packed small (8-bit keeps loud sound much better).
+// It looks at the loudest 0.1 % (not the single loudest click), and never boosts more than 8 times.
+function louder(samples) {
+  const counts = new Uint32Array(513);
+  for (let i = 0; i < samples.length; i++) counts[Math.abs(samples[i]) >> 6]++;
+  let seen = 0, top = 0;
+  const skip = samples.length * 0.001;
+  for (let bin = 512; bin >= 0; bin--) { seen += counts[bin]; if (seen > skip) { top = (bin + 1) << 6; break; } }
+  const gain = Math.min(8, 22000 / Math.max(top, 1));
+  if (gain < 1.1) return samples;
+  const out = new Int16Array(samples.length);
+  for (let i = 0; i < samples.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(samples[i] * gain)));
+  return out;
 }
 
 function muLaw(samples) {                             // 16-bit sound -> 8-bit (telephone quality): half the size
@@ -287,6 +351,38 @@ function toBase64(samples) {
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(text);
 }
+
+// ---- LIVE WORDS: in Chrome and Edge your words appear while you are still talking.
+// They are also sent with the recording: if Google's English+Khmer listening hears nothing, the robot uses them.
+const LiveWords = window.SpeechRecognition || window.webkitSpeechRecognition;
+const live = { rec: null, finals: [], interim: '', mark: 0, failed: 0 };
+function liveMark() { live.mark = live.finals.length; live.interim = ''; }
+function liveText() { return (live.finals.slice(live.mark).join(' ') + ' ' + live.interim).replace(/\s+/g, ' ').trim(); }
+function startLive() {
+  if (!LiveWords || live.rec || live.failed > 3 || S.screen === 'home') return;
+  let rec;
+  try { rec = new LiveWords(); } catch (error) { live.failed = 99; return; }
+  rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const r = event.results[i];
+      if (r.isFinal) live.finals.push(r[0].transcript.trim()); else interim += r[0].transcript;
+    }
+    live.interim = interim.trim();
+    live.failed = 0;
+    const words = liveText();
+    if (talkingNow && words && !(S.current && !S.paused)) showYou(words, true);   // never show song lyrics
+  };
+  rec.onerror = (event) => {
+    if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(event.error)) live.failed = 99;
+    else if (event.error !== 'no-speech' && event.error !== 'aborted') live.failed++;
+  };
+  rec.onend = () => { live.rec = null; if (S.screen !== 'home') setTimeout(startLive, 400); };   // it stops by itself now and then
+  live.rec = rec;
+  try { rec.start(); } catch (error) { live.rec = null; live.failed++; }
+}
+function stopLive() { const rec = live.rec; live.rec = null; if (rec) { rec.onend = null; try { rec.abort(); } catch (e) { /* ignore */ } } }
 
 // ---------------------------------------------------------------- 7. VOICE (the robot speaks)
 let mouthTimer = null;
@@ -329,7 +425,7 @@ window.onYouTubeIframeAPIReady = () => {
       }
     }
   });
-  const first = randomOf(window.BACKGROUNDS.calm);
+  const first = 'sBX1BK2hxWQ';                              // the moving moon lake (same as the welcome page)
   bgMood = 'calm';
   bgPlayer = new YT.Player('bgplayer', {
     width: 1760, height: 990, videoId: first,
@@ -485,7 +581,8 @@ async function handsFree() {
     if (!musicPlaying) show('Hmm, let me think...', 'thinking');
     let heard;
     try {
-      heard = await brain('hear', { audio_ulaw: toBase64(muLaw(raw)), seconds: raw.length / RATE,
+      const words = musicPlaying ? '' : liveText();     // what Chrome/Edge heard live (a backup, never during music)
+      heard = await brain('hear', { audio_ulaw: toBase64(muLaw(louder(raw))), seconds: raw.length / RATE, hint: words,
                                     music_playing: musicPlaying, resume_if_quiet: resumeIfQuiet,
                                     lyrics, video_id: S.current ? S.current.id : '' });
       memory = heard.memory;
@@ -661,7 +758,7 @@ $('startbtn').addEventListener('click', async () => {
   Object.assign(EV, { button: null, song: null, typed: null, home: false });
   setMood('calm');
   startCamera();
-  const mic = startMic();                                   // asks for the microphone (needs this click)
+  const mic = startMic().then((ok) => { if (ok) startLive(); return ok; });   // asks for the microphone (needs this click)
   warmUp();
   await sleep(900);                                         // the home screen fades away first
   await mic;
@@ -675,6 +772,7 @@ $('homebtn').addEventListener('click', () => {
   EV.home = true;
   wake();
   if ('speechSynthesis' in window) speechSynthesis.cancel();
+  stopLive();
   if (S.current && musicReady) musicPlayer.stopVideo();
   stopCamera();
   openSettings(false);
@@ -683,15 +781,14 @@ $('homebtn').addEventListener('click', () => {
   render();
 });
 
-// a quiet starry sky on the home screen
-for (let i = 0; i < 280; i++) {
-  const star = document.createElement('i');
-  star.style.left = (Math.random() * 3200 - 960) + 'px';           // also out to the edges of wide screens
-  star.style.top = (Math.random() * 1600 - 440) + 'px';
-  star.style.opacity = (0.25 + Math.random() * 0.6).toFixed(2);
-  star.style.animationDelay = (-Math.random() * 4).toFixed(2) + 's';
-  $('stars').appendChild(star);
-}
+// the home screen comes in piece by piece: robot, the name letter by letter, then the text and buttons
+const title = document.querySelector('#home h1');
+title.innerHTML = [...title.textContent].map((c, i) => `<span aria-hidden="true" style="--d:${450 + i * 65}">${c}</span>`).join('');
+['#home .tagline', '#home .buttons', '#homenote', '#homefoot'].forEach((sel, i) => {
+  const el = document.querySelector(sel);
+  el.classList.add('rise');
+  el.style.setProperty('--d', 1050 + i * 160);
+});
 
 applySettings();
 render();

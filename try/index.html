@@ -9,10 +9,10 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="stage">
+<div id="stage" class="athome">
 
   <!-- 1. the mood landscape (a muted YouTube video, darkened) -->
-  <div id="bg"><div id="bgplayer"></div></div>
+  <div id="bg" class="fading"><div id="bgplayer"></div></div>
   <div id="grade"></div>
 
   <!-- 2. you, cut out of the camera by AI (MediaPipe), with a glowing outline -->
@@ -90,43 +90,47 @@
     <button id="setdone" class="btn">Done</button>
   </div>
 
-  <!-- HOME SCREEN -->
-  <div id="home">
-    <div class="aurora a1"></div><div class="aurora a2"></div>
-    <div id="stars"></div>
-    <svg class="face" viewBox="0 0 16 16">
+</div>
+
+<!-- HOME SCREEN: sized to the window (not to the 1280 x 720 stage), the moving landscape shows behind it -->
+<div id="home">
+  <div class="homeshade"></div>
+  <div class="center">
+    <svg class="face" viewBox="0 0 16 16" aria-hidden="true">
       <line x1="8" y1="1.5" x2="8" y2="4" stroke="#3FD7F2" stroke-width="0.7" stroke-linecap="round"/>
-      <circle cx="8" cy="1.5" r="0.9" fill="#FF6FB5"/>
+      <circle class="bulb" cx="8" cy="1.5" r="0.9" fill="#FF6FB5"/>
       <rect x="1.5" y="4" width="13" height="10.5" rx="3.5" fill="#0B1026" stroke="#3FD7F2" stroke-width="0.6"/>
       <circle class="eye" cx="5.6" cy="8.4" r="1.2" fill="#3FD7F2"/><circle class="eye" cx="10.4" cy="8.4" r="1.2" fill="#3FD7F2"/>
       <path d="M5.8 11.2 Q8 12.8 10.2 11.2" stroke="#FF6FB5" stroke-width="0.6" fill="none" stroke-linecap="round"/>
     </svg>
-    <h1>MUSICAMP</h1>
-    <div class="line"></div>
-    <button id="startbtn" class="btn"><span class="tri"></span><span id="starttext">START</span></button>
-    <button id="helpbtn" class="btn"><span class="q">?</span>How to use</button>
+    <h1 aria-label="MUSICAMP">MUSICAMP</h1>
+    <p class="tagline">Tell the robot how you feel. It picks a song and changes the world around you.</p>
+    <div class="buttons">
+      <button id="startbtn" class="btn"><span class="tri"></span><span id="starttext">Start</span></button>
+      <button id="helpbtn" class="btn"><span class="q">?</span>How to use</button>
+    </div>
     <div id="homenote">Works best on a computer. Allow the microphone (and the camera if you like). Speak English or ខ្មែរ.</div>
-    <div id="homefoot">
-      <a href="../" class="back">&larr; About this project</a>
-      <div class="sep"></div>
-      <div><span class="tag">With support from</span><span class="who">Somnang Loeung</span></div>
-      <div class="sep"></div>
-      <div class="navit">
-        <svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#FF6FB5" stroke-width="2.5"/>
-          <rect x="12" y="12" width="5" height="20" rx="2.5" fill="#FFFFFF"/><line x1="14.5" y1="14" x2="29.5" y2="30" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
-          <rect x="27" y="12" width="5" height="20" rx="2.5" fill="#FFFFFF"/></svg>
-        <b>NAVIT</b><span class="tag">&copy; 2026 &middot; original work</span>
-      </div>
+  </div>
+  <div id="homefoot">
+    <a href="../" class="back">&larr; About this project</a>
+    <div class="sep"></div>
+    <div><span class="tag">With support from</span><span class="who">Somnang Loeung</span></div>
+    <div class="sep"></div>
+    <div class="navit">
+      <svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#FF6FB5" stroke-width="2.5"/>
+        <rect x="12" y="12" width="5" height="20" rx="2.5" fill="#FFFFFF"/><line x1="14.5" y1="14" x2="29.5" y2="30" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+        <rect x="27" y="12" width="5" height="20" rx="2.5" fill="#FFFFFF"/></svg>
+      <b>NAVIT</b><span class="tag">&copy; 2026 &middot; original work</span>
     </div>
-    <div class="shade"></div>
-    <div id="guide" class="closed">
-      <h2>How to use Musicamp</h2>
-      <div class="row"><div class="n">1</div><div class="t">Click <b>START</b> and allow the microphone. The robot says hi and listens.</div></div>
-      <div class="row"><div class="n">2</div><div class="t">Say how you feel - <i>"I feel tired"</i> - or ask - <i>"Play Perfect by Ed Sheeran"</i>. You can also type it at the bottom.</div></div>
-      <div class="row"><div class="n">3</div><div class="t">While music plays, say <i>"Hey robot"</i> first, say <i>"next song"</i>, or click <b>Stop song &amp; talk</b>.</div></div>
-      <div class="row"><div class="n">4</div><div class="t">Speak English or Khmer - it hears both. Say how you feel in Khmer, or <i>"Play a Khmer song"</i>.</div></div>
-      <div class="close">Click anywhere to close</div>
-    </div>
+  </div>
+  <div class="shade"></div>
+  <div id="guide" class="closed">
+    <h2>How to use Musicamp</h2>
+    <div class="row"><div class="n">1</div><div class="t">Click <b>START</b> and allow the microphone. The robot says hi and listens.</div></div>
+    <div class="row"><div class="n">2</div><div class="t">Say how you feel - <i>"I feel tired"</i> - or ask - <i>"Play Perfect by Ed Sheeran"</i>. You can also type it at the bottom.</div></div>
+    <div class="row"><div class="n">3</div><div class="t">While music plays, say <i>"Hey robot"</i> first, say <i>"next song"</i>, or click <b>Stop song &amp; talk</b>.</div></div>
+    <div class="row"><div class="n">4</div><div class="t">Speak English or Khmer - it hears both. Say how you feel in Khmer, or <i>"Play a Khmer song"</i>.</div></div>
+    <div class="close">Click anywhere to close</div>
   </div>
 </div>
 
