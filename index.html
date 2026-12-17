@@ -17,18 +17,15 @@
          display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); height: 100dvh; overflow: hidden; }
   a { color: inherit; text-decoration: none; }
 
-  /* background: the moon-lake photo first, then the moving moon-lake video (YouTube, muted) fades in over it.
-     The video is hidden whenever YouTube pauses or loads, so its play/pause sign never shows.
+  /* background: the sunset picture first, then its video (media/welcome.mp4, a plain file: no player buttons) fades in over it.
      Bright on the welcome screen, dark behind every other page. It follows the mouse a little (--mx / --my). */
   #bg { position: fixed; inset: -24px; z-index: -2; overflow: hidden; background: #0B1220;
         transform: translate3d(calc(var(--mx, 0) * -14px), calc(var(--my, 0) * -10px), 0); transition: transform 1.2s cubic-bezier(.2, .7, .2, 1); }
-  #photo { position: absolute; inset: 0; background: url(https://i.ytimg.com/vi/sBX1BK2hxWQ/maxres2.jpg) center / cover;
+  #photo { position: absolute; inset: 0; background: url(media/welcome.jpg) center / cover;
            animation: slowzoom 40s ease-in-out infinite alternate; }
   @keyframes slowzoom { from { transform: scale(1.02); } to { transform: scale(1.1); } }
-  #video { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; }
-  #video.on { opacity: 1; transition-duration: 2.2s; }
-  #video iframe { position: absolute; left: 50%; top: 50%; border: 0; pointer-events: none;
-                  width: calc(max(100vw, 177.78vh) * 1.32); height: calc(max(56.25vw, 100vh) * 1.32); transform: translate(-50%, -50%); }
+  #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 2.2s ease; }
+  #video.on { opacity: 1; }
   #shade { position: fixed; inset: 0; z-index: -1; background: rgba(7, 9, 13, 0.9); transition: background 800ms ease; }
   body.home #shade { background: linear-gradient(90deg, rgba(7, 9, 13, 0.86) 0%, rgba(7, 9, 13, 0.55) 48%, rgba(7, 9, 13, 0.12) 100%); }
 
@@ -135,7 +132,7 @@
 </style>
 </head>
 <body class="home">
-<div id="bg"><div id="photo"></div><div id="video"><div id="ytbg"></div></div></div><div id="shade"></div>
+<div id="bg"><div id="photo"></div><video id="video" muted loop playsinline></video></div><div id="shade"></div>
 
 <header>
   <a class="logo" href="#"><img src="favicon.svg" alt="">Musicamp</a>
@@ -176,18 +173,18 @@
   <section class="view" id="moods">
     <p class="kicker">Moods</p>
     <h2>Ten moods, ten places</h2>
-    <p class="intro">Each mood has its own colour, its own robot face, and its own night landscape.</p>
+    <p class="intro">Each mood has its own colour, its own robot face, and its own landscape.</p>
     <div class="moods">
-      <div class="mood" style="--c:#3FD7F2;background-image:url(https://i.ytimg.com/vi/sBX1BK2hxWQ/maxres2.jpg)"><span><b>Calm</b><i>Lake under the moon</i></span></div>
-      <div class="mood" style="--c:#FFD84D;background-image:url(https://i.ytimg.com/vi/EWQf2nAeQbA/maxres2.jpg)"><span><b>Happy</b><i>Northern lights</i></span></div>
-      <div class="mood" style="--c:#FF5FB0;background-image:url(https://i.ytimg.com/vi/A7I_9OX0xto/maxres2.jpg)"><span><b>Excited</b><i>Moving aurora</i></span></div>
-      <div class="mood" style="--c:#5B8CFF;background-image:url(https://i.ytimg.com/vi/dR_3g5WCdHs/maxresdefault.jpg)"><span><b>Sad</b><i>Rain at night</i></span></div>
-      <div class="mood" style="--c:#8E83FF;background-image:url(https://i.ytimg.com/vi/RAgkouqem_I/maxres3.jpg)"><span><b>Lonely</b><i>Snowy forest</i></span></div>
-      <div class="mood" style="--c:#FF86B9;background-image:url(https://i.ytimg.com/vi/vYuoECsqZy8/maxresdefault.jpg)"><span><b>Romantic</b><i>Ocean sunset</i></span></div>
-      <div class="mood" style="--c:#FF5A5A;background-image:url(https://i.ytimg.com/vi/GWZ5DR_udEY/maxresdefault.jpg)"><span><b>Angry</b><i>Lightning storm</i></span></div>
-      <div class="mood" style="--c:#A78BFA;background-image:url(https://i.ytimg.com/vi/CEJAoX-ooAI/maxresdefault.jpg)"><span><b>Stressed</b><i>Rainforest stream</i></span></div>
-      <div class="mood" style="--c:#9AA3D9;background-image:url(https://i.ytimg.com/vi/PLGoYuxBDNk/maxresdefault.jpg)"><span><b>Tired</b><i>Moon above the clouds</i></span></div>
-      <div class="mood" style="--c:#66FF9E;background-image:url(https://i.ytimg.com/vi/kllzzE30NAg/maxresdefault.jpg)"><span><b>Bored</b><i>The Milky Way</i></span></div>
+      <div class="mood" style="--c:#3FD7F2;background-image:url(media/calm.jpg)"><span><b>Calm</b><i>Stars over the mountains</i></span></div>
+      <div class="mood" style="--c:#FFD84D;background-image:url(media/happy.jpg)"><span><b>Happy</b><i>Sun rays over a lake</i></span></div>
+      <div class="mood" style="--c:#FF5FB0;background-image:url(media/excited.jpg)"><span><b>Excited</b><i>Fireworks by the sea</i></span></div>
+      <div class="mood" style="--c:#5B8CFF;background-image:url(media/sad.jpg)"><span><b>Sad</b><i>Rain in the forest</i></span></div>
+      <div class="mood" style="--c:#8E83FF;background-image:url(media/lonely.jpg)"><span><b>Lonely</b><i>Moon over the snow</i></span></div>
+      <div class="mood" style="--c:#FF86B9;background-image:url(media/romantic.jpg)"><span><b>Romantic</b><i>Sunset on the beach</i></span></div>
+      <div class="mood" style="--c:#FF5A5A;background-image:url(media/angry.jpg)"><span><b>Angry</b><i>Night thunderstorm</i></span></div>
+      <div class="mood" style="--c:#A78BFA;background-image:url(media/stressed.jpg)"><span><b>Stressed</b><i>A slow, quiet river</i></span></div>
+      <div class="mood" style="--c:#9AA3D9;background-image:url(media/tired.jpg)"><span><b>Tired</b><i>Evening over a town</i></span></div>
+      <div class="mood" style="--c:#66FF9E;background-image:url(media/bored.jpg)"><span><b>Bored</b><i>Night city from above</i></span></div>
     </div>
   </section>
 
@@ -259,33 +256,14 @@
     bg.setProperty('--my', (e.clientY / innerHeight - 0.5).toFixed(3));
   });
 
-  // 5. the moon lake moves: the moving moon-lake video from YouTube (muted).
-  //    It is shown only while it really plays: when YouTube pauses, loads or loops, the photo shows instead,
-  //    so YouTube's own play/pause sign is never seen.
-  const LAKE = 'sBX1BK2hxWQ', START = 40;
+  // 5. the background video: shown as soon as it can play; without it (slow or saving data) the picture stays
   const video = document.getElementById('video');
-  let showTimer = null;
-  window.onYouTubeIframeAPIReady = () => {
-    new YT.Player('ytbg', {
-      videoId: LAKE, width: 1920, height: 1080,
-      playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, playsinline: 1, start: START, disablekb: 1, fs: 0,
-                    iv_load_policy: 3, modestbranding: 1, origin: location.origin },
-      events: {
-        onReady: (e) => { e.target.mute(); setTimeout(() => { if (e.target.getPlayerState() !== YT.PlayerState.PLAYING) e.target.playVideo(); }, 1500); },
-        onStateChange: (e) => {
-          clearTimeout(showTimer);
-          if (e.data === YT.PlayerState.PLAYING) showTimer = setTimeout(() => video.classList.add('on'), 1800);
-          else video.classList.remove('on');
-          if (e.data === YT.PlayerState.ENDED) { e.target.seekTo(START); e.target.playVideo(); }
-          if (e.data === YT.PlayerState.PAUSED) setTimeout(() => e.target.playVideo(), 500);
-        }
-      }
-    });
-  };
-  if (!navigator.connection?.saveData) {
-    const api = document.createElement('script');
-    api.src = 'https://www.youtube.com/iframe_api';
-    document.head.appendChild(api);
+  if (!still && !navigator.connection?.saveData) {
+    const sources = ['media/welcome.mp4', 'https://assets.mixkit.co/videos/2168/2168-720.mp4'];
+    video.onerror = () => { if (sources.length) { video.src = sources.shift(); video.play().catch(() => {}); } };
+    video.onplaying = () => video.classList.add('on');
+    video.onerror();
+    addEventListener('visibilitychange', () => { if (!document.hidden) video.play().catch(() => {}); });
   }
 
 </script>

@@ -564,4 +564,7 @@ window.KHMER_SONGS = {
  ]
 };
 // calm night landscapes (no people), the same ones as the show (python/background_videos.json)
-window.BACKGROUNDS = {"calm": ["sBX1BK2hxWQ", "A1Uq1cK8AP8", "Q-sZipetAEc"], "happy": ["4h1jqHKj3hQ", "EWQf2nAeQbA", "cOEUPp4CJmU"], "excited": ["kH7acwVcPbg", "s37_-eVX4tE", "A7I_9OX0xto"], "sad": ["-OmVMHhlAZo", "dR_3g5WCdHs", "SnUBb-FAlCY"], "lonely": ["-SMKVJO_wGo", "RAgkouqem_I", "EvhK2-F7oWc"], "romantic": ["vYuoECsqZy8", "KVpsXbWycek", "Q-8I-uMUMYA"], "angry": ["GWZ5DR_udEY", "xT_M7B6yeiI", "AsD5u6k6dKI"], "stressed": ["CEJAoX-ooAI", "2UxbnP-6ZlM", "27-IBZLmuBU"], "tired": ["PLGoYuxBDNk", "CVbd6KwUI0k", "UPfcSJMaE6g"], "bored": ["GwDLhTRkdPg", "CrgYEbIQkac", "kllzzE30NAg"]};
+// Background videos: media/<name>.mp4 + .jpg (made by website/get_backgrounds.py). The number is the video on mixkit.co,
+// used directly from there if the file in media/ is missing.
+window.BACKGROUNDS = {"welcome": 2168, "calm": 4148, "happy": 4999, "excited": 4157, "sad": 22729, "lonely": 3350,
+  "romantic": 44499, "angry": 4422, "stressed": 1218, "tired": 3132, "bored": 42342};

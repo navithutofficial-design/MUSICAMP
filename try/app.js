@@ -15,12 +15,8 @@ function fit() {
   const scale = Math.min(innerWidth / 1280, innerHeight / 720);
   stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
   const px = Math.max(0, (innerWidth / scale - 1280) / 2), py = Math.max(0, (innerHeight / scale - 720) / 2);
-  const bgWidth = Math.max(1280 + 2 * px, (720 + 2 * py) * 16 / 9) * 1.2;   // a little bigger than the screen, like the show (hides YouTube's title)
   stage.style.setProperty('--px', px + 'px');
   stage.style.setProperty('--py', py + 'px');
-  stage.style.setProperty('--bgw', bgWidth + 'px');
-  stage.style.setProperty('--bgh', bgWidth * 9 / 16 + 'px');
-  stage.style.setProperty('--bgs', scale);       // the video player is made as big as it really is on screen -> YouTube sends a sharper picture
 }
 addEventListener('resize', () => { fit(); sizeSparkles(); });
 addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });   // the page never scrolls
@@ -409,10 +405,8 @@ function speak(text) {
   });
 }
 
-// ---------------------------------------------------------------- 8. MUSIC + BACKGROUND (YouTube)
-let musicPlayer = null, bgPlayer = null, musicReady = false, bgMood = '', bgShowTimer = null;
-let bgCurrent = '', bgChanging = false, bgSwapTimer = null;
-const bgTries = {};              // a background video that does not play: the next one in the list (like the show)
+// ---------------------------------------------------------------- 8. MUSIC (YouTube) + BACKGROUND (video files)
+let musicPlayer = null, musicReady = false;
 const VOLUME = { low: 35, medium: 65, high: 100 };
 window.onYouTubeIframeAPIReady = () => {
   musicPlayer = new YT.Player('musicplayer', {
@@ -428,64 +422,35 @@ window.onYouTubeIframeAPIReady = () => {
       }
     }
   });
-  bgMood = 'calm';
-  bgCurrent = bgVideoFor('calm');                           // the moving moon lake (same as the welcome page)
-  bgPlayer = new YT.Player('bgplayer', {
-    width: 1536, height: 864, videoId: bgCurrent,
-    playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, playsinline: 1, start: 30,   // 30 s in: skips intros
-                  disablekb: 1, fs: 0, iv_load_policy: 3, modestbranding: 1, origin: location.origin },
-    events: {
-      onReady: (e) => { e.target.mute(); setTimeout(() => { if (e.target.getPlayerState() !== YT.PlayerState.PLAYING) e.target.playVideo(); }, 1500); },
-      onStateChange: (e) => {
-        // in focus only while it really plays (1.3 s later: YouTube's play sign has faded by then)
-        clearTimeout(bgShowTimer);
-        if (e.data === YT.PlayerState.PLAYING) { if (!bgChanging) bgShowTimer = setTimeout(() => bgFocus(true), 1300); }
-        else bgFocus(false);
-        if (e.data === YT.PlayerState.ENDED) { e.target.seekTo(30); e.target.playVideo(); }
-        if (e.data === YT.PlayerState.PAUSED) setTimeout(() => e.target.playVideo(), 500);
-      },
-      onError: () => {
-        if (bgChanging) return;                             // the old video's error: the new one is coming
-        bgTries[bgMood] = (bgTries[bgMood] || 0) + 1;
-        if (bgTries[bgMood] < 12) loadBackground();
-      }
-    }
-  });
 };
 const randomOf = (list) => list[Math.floor(Math.random() * list.length)];
 
-function bgVideoFor(mood) {                                // the same video as the show: the first one that plays
-  const list = window.BACKGROUNDS[mood] || window.BACKGROUNDS.calm;
-  return list[(bgTries[mood] || 0) % list.length];
+// The background: two <video>s on top of each other. The new one loads hidden behind the old one, then they melt together.
+const bgVideos = [...document.querySelectorAll('#bg video')];
+let bgName = '', bgTop = 0;
+function playBackground(name) {
+  if (name === bgName) return;
+  bgName = name;
+  const next = bgVideos[1 - bgTop], old = bgVideos[bgTop], number = window.BACKGROUNDS[name];
+  const sources = [`../media/${name}.mp4`, `https://assets.mixkit.co/videos/${number}/${number}-720.mp4`];
+  next.poster = `../media/${name}.jpg`;
+  next.onerror = () => { if (bgName === name && sources.length) { next.src = sources.shift(); next.play().catch(() => {}); } };
+  next.onloadeddata = () => {
+    if (bgName !== name) return;                           // the mood changed again while it was loading
+    bgTop = bgVideos.indexOf(next);
+    next.classList.add('on'); old.classList.remove('on');
+    setTimeout(() => { if (!old.classList.contains('on') && bgVideos[bgTop] !== old) old.pause(); }, 1800);
+  };
+  next.onerror();                                          // start with the first address
 }
-function bgFocus(sharp) {
-  const bg = $('bg');
-  if (!sharp) { if (!bg.classList.contains('blurred')) bg.className = 'blurout'; return; }
-  if (bg.className === 'blurin') return;
-  bg.className = 'blurred'; void bg.offsetWidth; bg.className = 'blurin';
-}
-function loadBackground() {
-  clearTimeout(bgSwapTimer); clearTimeout(bgShowTimer);
-  bgChanging = true;
-  bgFocus(false);                                          // 1. blur + dim   2. new footage   3. back into focus
-  bgSwapTimer = setTimeout(() => {
-    bgChanging = false;
-    bgCurrent = bgVideoFor(bgMood);
-    bgPlayer.loadVideoById({ videoId: bgCurrent, startSeconds: 30 }); bgPlayer.mute();
-  }, 700);
-}
+addEventListener('visibilitychange', () => { if (!document.hidden) bgVideos[bgTop].play().catch(() => {}); });
 
 function setBackground(mood) {
-  const want = settings.background === 'calm' ? 'calm' : (window.BACKGROUNDS[mood] ? mood : 'calm');
-  const [c1, c2] = ROBOT_MOODS[want];                      // the neon tint + glow follow the mood
-  $('bg').style.setProperty('--bg1', c1);
-  $('bg').style.setProperty('--bg2', c2);
-  if (!bgPlayer || !bgPlayer.loadVideoById || want === bgMood) return;
-  bgMood = want;
-  loadBackground();
+  if (S.screen === 'home') return playBackground('welcome');
+  playBackground(settings.background !== 'calm' && window.BACKGROUNDS[mood] ? mood : 'calm');
 }
 
-// ---- neon sparkles over the footage (mood colours; they jump with the sound the microphone hears)
+// ---- a few soft sparkles over the footage (mood colours; they jump with the sound the microphone hears)
 const music = { level: 0, pop: 0, average: 0, lastBeat: 0 };
 function feelSound(block) {
   const loud = Math.min(1, level(block) / 6000), now = performance.now();
@@ -500,7 +465,7 @@ function sizeSparkles() {
   const w = Math.round($('bg').clientWidth), h = Math.round($('bg').clientHeight);
   if (!w || !h || (sparkleCanvas.width === w && sparkleCanvas.height === h)) return;
   sparkleCanvas.width = w; sparkleCanvas.height = h;
-  const count = Math.round(45 * w * h / (1280 * 720));     // 45 on a 1280 x 720 picture, like the show
+  const count = Math.round(20 * w * h / (1280 * 720));
   sparkles = Array.from({ length: count }, () => ({ x: rand(0, w), y: rand(0, h), r: rand(1.5, 4.5), v: rand(8, 24),
                                                     ph: rand(0, Math.PI * 2), c: Math.random() }));
 }
@@ -509,7 +474,7 @@ function sparkleFrame(now) {
   const dt = Math.min((now - sparkleLast) / 1000, 0.05); sparkleLast = now;
   music.pop *= 0.9;
   if (S.screen === 'home') return;
-  const w = sparkleCanvas.width, h = sparkleCanvas.height, colors = ROBOT_MOODS[bgMood] || ROBOT_MOODS.calm;
+  const w = sparkleCanvas.width, h = sparkleCanvas.height, colors = ROBOT_MOODS[S.mood] || ROBOT_MOODS.calm;
   sparkleCtx.clearRect(0, 0, w, h);
   for (const s of sparkles) {
     s.y -= s.v * dt * (1 + music.level * 1.5); s.x += Math.sin(now / 1500 + s.ph) * 0.25;
@@ -852,13 +817,14 @@ $('homebtn').addEventListener('click', () => {
   stopCamera();
   openSettings(false);
   Object.assign(S, { screen: 'home', current: null, paused: false, mood: 'calm', status: 'ready', say: 'Hi! Tell me how you feel.' });
-  setBackground('calm');                                    // back to the moon lake
+  setBackground();                                          // back to the start screen's landscape
   showYou('', false);
   render();
 });
 
 applySettings();
 render();
+setBackground();
 const api = document.createElement('script');
 api.src = 'https://www.youtube.com/iframe_api';
 document.head.appendChild(api);
