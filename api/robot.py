@@ -2,7 +2,8 @@
 
 The same code as the full project (python/musicamp.py), so the website works like the TouchDesigner show:
   hear     : your voice -> Google speech-to-text in ENGLISH and KHMER at the same time
-  answer   : a feeling / a song name / "next song" -> ANY song on YouTube
+  answer   : a feeling / a song name / "next song" -> Claude AI picks the song -> ANY song on YouTube
+             (Claude needs ANTHROPIC_API_KEY in Vercel's Environment Variables; without it: the backup brain)
   ended    : the song ended -> a RELATED song from YouTube's Mix (never runs out); a broken video -> another upload
   analyze  : the song's lyrics (lrclib.net) -> the song's real mood
 
@@ -26,6 +27,11 @@ from http.server import BaseHTTPRequestHandler
 import speech_recognition as speech
 import yt_dlp
 
+try:
+    import anthropic
+except ImportError:                                      # not installed: the backup brain still works
+    anthropic = None
+
 MOODS = ["happy", "sad", "stressed", "excited", "tired", "angry", "calm", "romantic", "lonely", "bored"]
 SAMPLE_RATE = 16000
 SILENCE_TO_STOP = 1.4
@@ -41,11 +47,25 @@ LOCK = threading.Lock()
 played, played_videos, played_song_keys, played_titles, other_upload_tried = [], set(), set(), [], set()
 last_mood, want_khmer = "calm", False
 current_lyrics = {"video": "", "lines": []}
+history = []          # the conversation so far (the robot remembers earlier moods)
+
+
+def clean_history(items):
+    """The browser sends the conversation back: accept only short you / robot / you / robot ... texts."""
+    if not isinstance(items, list) or len(items) % 2:
+        return []
+    items = items[-8:]
+    for i, item in enumerate(items):
+        role = "assistant" if i % 2 else "user"
+        if not isinstance(item, dict) or item.get("role") != role or not isinstance(item.get("content"), str):
+            return []
+    return [{"role": item["role"], "content": item["content"][:1500]} for item in items]
 
 
 def load_memory(memory):
-    global played, played_videos, played_song_keys, played_titles, other_upload_tried, last_mood, want_khmer
+    global played, played_videos, played_song_keys, played_titles, other_upload_tried, last_mood, want_khmer, history
     memory = memory or {}
+    history = clean_history(memory.get("history"))
     played = list(memory.get("played") or [])[-300:]
     played_videos = set(memory.get("played_videos") or [])
     played_song_keys = set(memory.get("played_song_keys") or [])
@@ -58,7 +78,8 @@ def load_memory(memory):
 def save_memory():
     return {"played": played[-300:], "played_videos": sorted(played_videos)[-500:],
             "played_song_keys": sorted(played_song_keys)[-500:], "played_titles": played_titles[-300:],
-            "other_upload_tried": sorted(other_upload_tried), "last_mood": last_mood, "want_khmer": want_khmer}
+            "other_upload_tried": sorted(other_upload_tried), "last_mood": last_mood, "want_khmer": want_khmer,
+            "history": history[-8:]}
 
 
 # ---------------------------------------------------------------------------
@@ -203,8 +224,135 @@ def after_wake_word(text):
 
 
 # ---------------------------------------------------------------------------
-# 2. THINK  (the backup brain of the full project)
+# 2. THINK  (Claude AI - the same brain as the TouchDesigner show - with an offline backup brain)
 # ---------------------------------------------------------------------------
+CLAUDE_MODEL = "claude-opus-5-5"      # the same model as python/config.py
+CLAUDE_SECONDS = 12                   # slower than this: the backup brain answers
+CLAUDE_LIMIT, CLAUDE_WINDOW = 60, 600  # one visitor address: at most 60 Claude answers in 10 minutes (protects your bill)
+
+SYSTEM_PROMPT = f"""You are Musicamp, a friendly music recommendation robot shown
+on a big screen at a school technology presentation. A student talks to you; the text comes from
+speech recognition, so names may be misspelled (e.g. "sign of time by harry style" means
+"Sign of the Times" by Harry Styles).
+
+Decide which kind of request it is (request_type):
+- "request": they name a song and/or artist they want to hear. Play exactly that song
+  (an artist alone: pick one of that artist's well-known songs).
+- "next": they want another / a different / the next song. Keep the current mood, pick a new song.
+- "mood": they tell you how they feel. Recommend ONE real, well-known song that fits the mood.
+
+Variety matters: never recommend a song from the "already played" list, and vary artists,
+genres and decades across the conversation instead of always choosing the most famous pick.
+Keep songs clean and school-appropriate.
+
+KHMER (CAMBODIAN) MUSIC - the student is in Cambodia and may want Khmer songs:
+- They may name a Khmer song or artist in English letters (e.g. "Morning Espresso by KODOT")
+  or in Khmer (e.g. "កំសាក"). An English speech recognizer often garbles Khmer words, so you
+  also get what a Khmer speech recognizer heard. If the English text looks like a garbled Khmer
+  name, trust the Khmer version. "Khmer" itself is often misheard as "camera", "come here",
+  "Kamer" or "cancer song" - read it as Khmer.
+- If they ask for Khmer / Cambodian music in general (with or without a mood), recommend a
+  real Khmer song (artists such as VannDa, Sinn Sisamouth, Ros Sereysothea).
+- THE LANGUAGE THEY SPEAK DECIDES: a feeling said in English ("I feel happy") gets an English
+  song; a feeling said in Khmer gets a Khmer song. Only "next song" keeps the language of the
+  song before. In English they get Khmer songs only when they ask for Khmer / Cambodian music.
+- Never invent a Khmer song. If you are not sure of the exact title, set song_title to what they
+  asked for and make search_query "<title or artist> Khmer song" - YouTube will find it.
+- For Khmer songs, search_query may contain Khmer letters; always add the word "Khmer".
+- song_title / song_artist: as usually written (Khmer letters are fine there).
+
+Your reply is spoken out loud by an ENGLISH computer voice: warm, natural, at most 2 short
+sentences, no emojis, no lists, English only. Write Khmer names in English letters
+(e.g. "Komsak"), never in Khmer letters. Mention the song and artist in the reply.
+For search_query give what to type into YouTube to find the official song,
+e.g. "Harry Styles Sign of the Times official audio".
+mood must be one of: {", ".join(MOODS)} (for a song request, the mood the song fits)."""
+
+REPLY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "request_type": {"type": "string", "enum": ["mood", "request", "next"]},
+        "mood": {"type": "string", "enum": MOODS},
+        "reply": {"type": "string"},
+        "song_title": {"type": "string"},
+        "song_artist": {"type": "string"},
+        "search_query": {"type": "string"},
+    },
+    "required": ["request_type", "mood", "reply", "song_title", "song_artist", "search_query"],
+    "additionalProperties": False,
+}
+
+_claude = None
+_claude_state = {"off": False, "problem": ""}
+_claude_calls = {}
+visitor = ""                          # the address of who is asking (only for the limit above)
+last_brain = "backup"                 # which brain gave the last answer
+
+
+def claude_client():
+    global _claude
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if anthropic is None or not key or _claude_state["off"]:
+        return None
+    if _claude is None:
+        _claude = anthropic.Anthropic(api_key=key, timeout=CLAUDE_SECONDS, max_retries=0)
+    return _claude
+
+
+def claude_allowed():
+    now = time.time()
+    for address in [a for a, times in _claude_calls.items() if now - times[-1] > CLAUDE_WINDOW]:
+        del _claude_calls[address]
+    times = [t for t in _claude_calls.get(visitor, []) if now - t < CLAUDE_WINDOW]
+    if len(times) >= CLAUDE_LIMIT:
+        return False
+    _claude_calls[visitor] = times + [now]
+    return True
+
+
+def think_with_claude(user_text, khmer=""):
+    """Returns Claude's answer, or None (then the backup brain answers)."""
+    client = claude_client()
+    if client is None or not claude_allowed():
+        return None
+    user_text, khmer = user_text[:300], (khmer or "")[:300]
+    already = "; ".join(str(p)[:120] for p in played[-30:]) or "nothing yet"
+    heard_khmer = f"\n(The Khmer speech recognizer heard: {khmer})" if khmer and khmer != user_text else ""
+    question = {"role": "user", "content": f"{user_text}{heard_khmer}\n\n(Already played this session: {already})"}
+    try:
+        response = client.beta.messages.create(
+            model=CLAUDE_MODEL,
+            max_tokens=4000,
+            system=SYSTEM_PROMPT,
+            messages=history[-8:] + [question],
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": REPLY_SCHEMA}},
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+        )
+    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
+        _claude_state.update(off=True, problem="the API key is not valid")      # don't wait for the same error every time
+    except anthropic.RateLimitError:
+        _claude_state["problem"] = "too many requests"
+    except anthropic.APIConnectionError:
+        _claude_state["problem"] = "no answer in time"
+    except anthropic.APIStatusError as error:
+        _claude_state["problem"] = f"error {error.status_code}"
+    else:
+        _claude_state["problem"] = ""
+        if response.stop_reason == "refusal":
+            return None
+        text = next((block.text for block in response.content if block.type == "text"), "")
+        try:
+            answer = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+        history.append({"role": "user", "content": f"{user_text}{heard_khmer}"})
+        history.append({"role": "assistant", "content": text})
+        return answer
+    print("  (Claude:", _claude_state["problem"], "- using the backup brain)")
+    return None
+
+
 OFFLINE_SONGS = {
     "happy": [("Happy", "Pharrell Williams"), ("Walking on Sunshine", "Katrina and the Waves"),
               ("Good as Hell", "Lizzo"), ("Levitating", "Dua Lipa"), ("Best Day of My Life", "American Authors"),
@@ -369,8 +517,10 @@ def think_offline(user_text, khmer=""):
 
 
 def think(user_text, khmer=""):
-    global last_mood
-    answer = think_offline(user_text, khmer)
+    global last_mood, last_brain
+    answer = think_with_claude(user_text, khmer)
+    last_brain = "Claude AI" if answer else "backup"
+    answer = answer or think_offline(user_text, khmer)
     last_mood = answer["mood"]
     return answer
 
@@ -857,7 +1007,7 @@ def act_typed(body):
 def act_answer(body):
     """What you said -> the robot's reply + a song from YouTube (answer_feeling + play)."""
     answer = think(body.get("said", ""), body.get("khmer", ""))
-    return play(answer)
+    return {**play(answer), "brain": last_brain}
 
 
 def act_ended(body):
@@ -929,9 +1079,11 @@ def with_answer(action):
 ACTIONS = {"hear": with_answer(act_hear), "typed": with_answer(act_typed), "answer": act_answer, "ended": act_ended, "analyze": act_analyze}
 
 
-def run(body):
+def run(body, address=""):
     """One request from the browser (one at a time, because the memory is shared)."""
+    global visitor
     with LOCK:
+        visitor = address
         load_memory(body.get("memory"))
         started = time.time()
         result = ACTIONS[body["do"]](body)
@@ -953,7 +1105,8 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def do_GET(self):
-        self._send(200, {"ok": True, "robot": "Musicamp"})
+        self._send(200, {"ok": True, "robot": "Musicamp",            # open /api/robot to see which brain is on
+                         "brain": "Claude AI" if claude_client() else "backup", "problem": _claude_state["problem"]})
 
     def do_POST(self):
         try:
@@ -963,6 +1116,7 @@ class handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
             if body.get("do") not in ACTIONS:
                 return self._send(400, {"error": "unknown request"})
-            self._send(200, run(body))
+            address = self.headers.get("x-real-ip") or self.client_address[0]
+            self._send(200, run(body, address))
         except Exception as error:
             self._send(500, {"error": f"{type(error).__name__}: {error}"})

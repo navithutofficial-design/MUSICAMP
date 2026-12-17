@@ -15,14 +15,14 @@ function fit() {
   const scale = Math.min(innerWidth / 1280, innerHeight / 720);
   stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
   const px = Math.max(0, (innerWidth / scale - 1280) / 2), py = Math.max(0, (innerHeight / scale - 720) / 2);
-  const bgWidth = Math.max(1280 + 2 * px, (720 + 2 * py) * 16 / 9) * 1.375;   // the background video covers it all
+  const bgWidth = Math.max(1280 + 2 * px, (720 + 2 * py) * 16 / 9) * 1.2;   // a little bigger than the screen, like the show (hides YouTube's title)
   stage.style.setProperty('--px', px + 'px');
   stage.style.setProperty('--py', py + 'px');
   stage.style.setProperty('--bgw', bgWidth + 'px');
   stage.style.setProperty('--bgh', bgWidth * 9 / 16 + 'px');
   stage.style.setProperty('--bgs', scale);       // the video player is made as big as it really is on screen -> YouTube sends a sharper picture
 }
-addEventListener('resize', fit);
+addEventListener('resize', () => { fit(); sizeSparkles(); });
 addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });   // the page never scrolls
 fit();
 
@@ -221,7 +221,7 @@ async function startMic() {
     const lowCut = audioCtx.createBiquadFilter(); lowCut.type = 'highpass'; lowCut.frequency.value = 85; lowCut.Q.value = 0.7;
     const highCut = audioCtx.createBiquadFilter(); highCut.type = 'lowpass'; highCut.frequency.value = 7200; highCut.Q.value = 0.7;
     source.connect(lowCut); lowCut.connect(highCut);
-    const onBlock = (block) => { if (recording) pushBlock(block); };
+    const onBlock = (block) => { feelSound(block); if (recording) pushBlock(block); };
     let ears;
     try {
       const url = URL.createObjectURL(new Blob([EARS_WORKLET], { type: 'text/javascript' }));
@@ -411,6 +411,8 @@ function speak(text) {
 
 // ---------------------------------------------------------------- 8. MUSIC + BACKGROUND (YouTube)
 let musicPlayer = null, bgPlayer = null, musicReady = false, bgMood = '', bgShowTimer = null;
+let bgCurrent = '', bgChanging = false, bgSwapTimer = null;
+const bgTries = {};              // a background video that does not play: the next one in the list (like the show)
 const VOLUME = { low: 35, medium: 65, high: 100 };
 window.onYouTubeIframeAPIReady = () => {
   musicPlayer = new YT.Player('musicplayer', {
@@ -426,36 +428,102 @@ window.onYouTubeIframeAPIReady = () => {
       }
     }
   });
-  const first = 'sBX1BK2hxWQ';                              // the moving moon lake (same as the welcome page)
   bgMood = 'calm';
+  bgCurrent = bgVideoFor('calm');                           // the moving moon lake (same as the welcome page)
   bgPlayer = new YT.Player('bgplayer', {
-    width: 1760, height: 990, videoId: first,
+    width: 1536, height: 864, videoId: bgCurrent,
     playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, playsinline: 1, start: 30,   // 30 s in: skips intros
                   disablekb: 1, fs: 0, iv_load_policy: 3, modestbranding: 1, origin: location.origin },
     events: {
       onReady: (e) => { e.target.mute(); setTimeout(() => { if (e.target.getPlayerState() !== YT.PlayerState.PLAYING) e.target.playVideo(); }, 1500); },
       onStateChange: (e) => {
-        // the landscape is shown only while it really plays: when YouTube pauses or loads, it is hidden,
-        // so YouTube's own play/pause sign is never seen (it appears for a moment after starting, too)
+        // in focus only while it really plays (1.3 s later: YouTube's play sign has faded by then)
         clearTimeout(bgShowTimer);
-        if (e.data === YT.PlayerState.PLAYING) bgShowTimer = setTimeout(() => $('bg').classList.remove('fading'), 1800);
-        else $('bg').classList.add('fading');
+        if (e.data === YT.PlayerState.PLAYING) { if (!bgChanging) bgShowTimer = setTimeout(() => bgFocus(true), 1300); }
+        else bgFocus(false);
         if (e.data === YT.PlayerState.ENDED) { e.target.seekTo(30); e.target.playVideo(); }
         if (e.data === YT.PlayerState.PAUSED) setTimeout(() => e.target.playVideo(), 500);
       },
-      onError: () => { bgMood = ''; setBackground(S.mood, true); }
+      onError: () => {
+        if (bgChanging) return;                             // the old video's error: the new one is coming
+        bgTries[bgMood] = (bgTries[bgMood] || 0) + 1;
+        if (bgTries[bgMood] < 12) loadBackground();
+      }
     }
   });
 };
 const randomOf = (list) => list[Math.floor(Math.random() * list.length)];
 
-function setBackground(mood, force = false) {
-  const want = settings.background === 'calm' ? 'calm' : (window.BACKGROUNDS[mood] ? mood : 'calm');
-  if (!bgPlayer || (!force && want === bgMood)) return;
-  bgMood = want;
-  $('bg').classList.add('fading');                         // blur out, change, blur back in (like the show)
-  setTimeout(() => { bgPlayer.loadVideoById({ videoId: randomOf(window.BACKGROUNDS[want]), startSeconds: 30 }); bgPlayer.mute(); }, 1200);
+function bgVideoFor(mood) {                                // the same video as the show: the first one that plays
+  const list = window.BACKGROUNDS[mood] || window.BACKGROUNDS.calm;
+  return list[(bgTries[mood] || 0) % list.length];
 }
+function bgFocus(sharp) {
+  const bg = $('bg');
+  if (!sharp) { if (!bg.classList.contains('blurred')) bg.className = 'blurout'; return; }
+  if (bg.className === 'blurin') return;
+  bg.className = 'blurred'; void bg.offsetWidth; bg.className = 'blurin';
+}
+function loadBackground() {
+  clearTimeout(bgSwapTimer); clearTimeout(bgShowTimer);
+  bgChanging = true;
+  bgFocus(false);                                          // 1. blur + dim   2. new footage   3. back into focus
+  bgSwapTimer = setTimeout(() => {
+    bgChanging = false;
+    bgCurrent = bgVideoFor(bgMood);
+    bgPlayer.loadVideoById({ videoId: bgCurrent, startSeconds: 30 }); bgPlayer.mute();
+  }, 700);
+}
+
+function setBackground(mood) {
+  const want = settings.background === 'calm' ? 'calm' : (window.BACKGROUNDS[mood] ? mood : 'calm');
+  const [c1, c2] = ROBOT_MOODS[want];                      // the neon tint + glow follow the mood
+  $('bg').style.setProperty('--bg1', c1);
+  $('bg').style.setProperty('--bg2', c2);
+  if (!bgPlayer || !bgPlayer.loadVideoById || want === bgMood) return;
+  bgMood = want;
+  loadBackground();
+}
+
+// ---- neon sparkles over the footage (mood colours; they jump with the sound the microphone hears)
+const music = { level: 0, pop: 0, average: 0, lastBeat: 0 };
+function feelSound(block) {
+  const loud = Math.min(1, level(block) / 6000), now = performance.now();
+  music.level += (loud - music.level) * 0.5;
+  if (loud > 0.04 && loud > music.average * 1.4 && now - music.lastBeat > 250) { music.pop = 1; music.lastBeat = now; }
+  music.average += (loud - music.average) * 0.1;
+}
+const sparkleCanvas = $('sparkles'), sparkleCtx = sparkleCanvas.getContext('2d');
+let sparkles = [], sparkleLast = performance.now();
+const rand = (a, b) => a + Math.random() * (b - a);
+function sizeSparkles() {
+  const w = Math.round($('bg').clientWidth), h = Math.round($('bg').clientHeight);
+  if (!w || !h || (sparkleCanvas.width === w && sparkleCanvas.height === h)) return;
+  sparkleCanvas.width = w; sparkleCanvas.height = h;
+  const count = Math.round(45 * w * h / (1280 * 720));     // 45 on a 1280 x 720 picture, like the show
+  sparkles = Array.from({ length: count }, () => ({ x: rand(0, w), y: rand(0, h), r: rand(1.5, 4.5), v: rand(8, 24),
+                                                    ph: rand(0, Math.PI * 2), c: Math.random() }));
+}
+function sparkleFrame(now) {
+  requestAnimationFrame(sparkleFrame);
+  const dt = Math.min((now - sparkleLast) / 1000, 0.05); sparkleLast = now;
+  music.pop *= 0.9;
+  if (S.screen === 'home') return;
+  const w = sparkleCanvas.width, h = sparkleCanvas.height, colors = ROBOT_MOODS[bgMood] || ROBOT_MOODS.calm;
+  sparkleCtx.clearRect(0, 0, w, h);
+  for (const s of sparkles) {
+    s.y -= s.v * dt * (1 + music.level * 1.5); s.x += Math.sin(now / 1500 + s.ph) * 0.25;
+    if (s.y < -10) { s.y = h + 10; s.x = rand(0, w); }
+    const r = s.r * (2.6 + music.pop), light = sparkleCtx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r);
+    light.addColorStop(0, s.c < 0.5 ? colors[0] : colors[1]); light.addColorStop(1, 'rgba(0,0,0,0)');
+    sparkleCtx.globalAlpha = Math.max(0, Math.min(1, 0.35 + 0.35 * Math.sin(now / 600 + s.ph) + music.pop * 0.4));
+    sparkleCtx.fillStyle = light;
+    sparkleCtx.beginPath(); sparkleCtx.arc(s.x, s.y, r, 0, Math.PI * 2); sparkleCtx.fill();
+  }
+  sparkleCtx.globalAlpha = 1;
+}
+sizeSparkles();
+requestAnimationFrame(sparkleFrame);
 
 function setMood(mood) {
   if (!MOOD_COLORS[mood]) return;
@@ -509,6 +577,7 @@ async function answerFeeling(said, khmer = '', ready = null) {
     try { found = await brain('answer', { said, khmer }); memory = found.memory; }
     catch (error) { console.warn('brain', error); found = offlineAnswer(said); }
   }
+  console.info('robot brain:', found.brain || 'song list');   // 'Claude AI' = the same brain as the show
   if (found.found && musicReady) musicPlayer.cueVideoById({ videoId: found.video_id });   // loads while the robot talks
   setMood(found.mood);
   await speak(found.reply);
@@ -783,6 +852,7 @@ $('homebtn').addEventListener('click', () => {
   stopCamera();
   openSettings(false);
   Object.assign(S, { screen: 'home', current: null, paused: false, mood: 'calm', status: 'ready', say: 'Hi! Tell me how you feel.' });
+  setBackground('calm');                                    // back to the moon lake
   showYou('', false);
   render();
 });
